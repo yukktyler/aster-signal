@@ -1,3 +1,4 @@
+import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
 const MARKET_SYMBOLS = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NAS100: "NDX" };
@@ -48,30 +49,6 @@ async function marketSnapshot(env,symbol){
  const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>50*60*1000||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");
  return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now()};
 }
-const ema=(values,p)=>{const k=2/(p+1);let v=values.slice(0,p).reduce((a,b)=>a+b,0)/p;for(let i=p;i<values.length;i++)v=values[i]*k+v*(1-k);return v};
-function rsi(values,p=14){let up=0,down=0;for(let i=values.length-p;i<values.length;i++){const d=values[i]-values[i-1];if(d>0)up+=d;else down-=d}const rs=(up/p)/((down||1e-9)/p);return 100-100/(1+rs)}
-function analyze(snapshot){
- const c=snapshot.candles,cl=c.map(x=>x.close),last=c.at(-1),prev=c.at(-2);
- const fast=ema(cl,20),slow=ema(cl,50),momentum=rsi(cl),range=c.slice(-20,-1);
- const swingHigh=Math.max(...range.map(x=>x.high)),swingLow=Math.min(...range.map(x=>x.low));
- const bullSweep=last.low<swingLow&&last.close>swingLow,bearSweep=last.high>swingHigh&&last.close<swingHigh;
- const bullFvg=c.length>3&&c.at(-1).low>c.at(-3).high,bearFvg=c.length>3&&c.at(-1).high<c.at(-3).low;
- const trend=fast>slow?"BUY":fast<slow?"SELL":"WAIT";
- const direction=trend;
- const candleBull=last.close>last.open&&last.close>prev.high;
- const candleBear=last.close<last.open&&last.close<prev.low;
- const confirm=direction==="BUY"?candleBull||bullSweep:direction==="SELL"?candleBear||bearSweep:false;
- const fvg=direction==="BUY"?bullFvg:bearFvg;
- const rsiOk=direction==="BUY"?momentum>42&&momentum<72:momentum<58&&momentum>28;
- const score=(trend!=="WAIT"?25:0)+(confirm?25:0)+(fvg?10:0)+(rsiOk?15:0)+(Math.abs(fast-slow)/last.close>0.0005?10:0)+(direction==="BUY"&&last.close>(swingHigh+swingLow)/2?5:direction==="SELL"&&last.close<(swingHigh+swingLow)/2?5:0);
- if(direction==="WAIT"||score<65)return {valid:false,score,reason:"Trend, structure, timing or confirmation requirements were not met.",indicators:{ema20:fast,ema50:slow,rsi:momentum,swingHigh,swingLow,bullSweep,bearSweep,bullFvg,bearFvg}};
- const atr=c.slice(-14).reduce((s,x)=>s+(x.high-x.low),0)/14;
- const entry=last.close,dist=Math.max(atr*1.4,entry*0.001);
- const sl=direction==="BUY"?entry-dist:entry+dist;
- const risk=Math.abs(entry-sl);
- const targets=[1,1.8,2.6].map(r=>direction==="BUY"?entry+r*risk:entry-r*risk);
- return {valid:true,direction,score,grade:score>=85?"A":score>=75?"B+":"B",entry,sl,tp1:targets[0],tp2:targets[1],tp3:targets[2],reason:`15m trend ${trend}; EMA20/50 structure, RSI ${momentum.toFixed(1)}, ${confirm?"price-action confirmation":"no strong candle confirmation"}, ${fvg?"FVG present":"no fresh FVG"}.`,indicators:{ema20:fast,ema50:slow,rsi:momentum,swingHigh,swingLow,bullSweep,bearSweep,bullFvg,bearFvg,atr}};
-}
 async function aiReview(env,symbol,analysis){
  if(!env.OPENAI_API_KEY)return {approved:analysis.score>=70,reason:"Rule-based review; AI key not configured."};
  const prompt="Review this trading setup for obvious logical or risk errors. Do not invent market facts. Reply JSON only: {approved:boolean,reason:string}. Setup: "+JSON.stringify({symbol,...analysis});
@@ -90,13 +67,13 @@ async function runScan(env,source="manual"){
   for(const symbol of SYMBOLS){
    try{
     const snap=await marketSnapshot(env,symbol);await saveSnapshot(env,snap);
-    const a=analyze(snap);if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
+    const a=analyzeTradingSetup(snap);if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
     const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND status IN ('ACTIVE','TP1 HIT','TP2 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
     if(dupe){outcomes.push({symbol,status:"SKIPPED_DUPLICATE"});continue}
     const review=await aiReview(env,symbol,a);if(!review.approved){outcomes.push({symbol,status:"REJECTED_BY_REVIEW",reason:review.reason});continue}
     const sid=id(),expiry=new Date(Date.now()+6*60*60*1000).toISOString();
     await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)")
-     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,review}),a.entry,snap.price,expiry).run();
+     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward}),a.entry,snap.price,expiry).run();
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
     outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score});
     await sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`);
@@ -176,6 +153,11 @@ async function api(req,env,ctx){
   if(!row)return json({symbol,candles:[],error:"No cached market candles. Run a verified scan first."},404);
   let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}
   return json({symbol,price:row.price,changePct:row.change_pct,source:row.source,fetchedAt:row.fetched_at,candles});
+ }
+ if(path==="/api/analysis"&&method==="GET"){
+  const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
+  const row=await env.DB.prepare("SELECT symbol,price,source,fetched_at,candles_json FROM aster_market_cache WHERE symbol=?").bind(symbol).first();if(!row)return json({symbol,available:false,error:"No cached market data yet."},404);
+  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}return json({symbol,available:true,price:row.price,source:row.source,fetchedAt:row.fetched_at,...analyzeTradingSetup({symbol,candles})});
  }
  if(path==="/api/signals"&&method==="GET"){
   const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";

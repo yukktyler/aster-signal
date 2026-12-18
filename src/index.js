@@ -200,7 +200,7 @@ async function api(req,env,ctx){
  const me=await currentUser(req,env);
  if(path==="/api/health"&&method==="GET"){
   let db="connected";try{await env.DB.prepare("SELECT 1").first()}catch{db="error"}
-  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,marketData:!!env.MARKET_DATA_API_KEY,ai:!!env.OPENAI_API_KEY,scanner:!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider",timestamp:now()});
+  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);

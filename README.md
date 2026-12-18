@@ -10,10 +10,12 @@ Cloudflare Workers + Static Assets + D1. This release provides the application f
    - `ADMIN_BOOTSTRAP_KEY` — one-time strong secret for first admin creation.
    - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — optional Telegram notifications.
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` — Web Push (generate a matching P-256 VAPID key pair; public key is uncompressed 65-byte base64url, private key is 32-byte base64url scalar; subject should be a mailto: address or HTTPS URL).
+   - `RATE_LIMIT_SECRET` — recommended strong random secret used to HMAC-hash client IP identifiers for rate-limit records.
 2. For an existing ASTER database, apply the additive Package 4–6 migration:
    `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql`
    Then apply Web Push subscriptions: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql`
    Then apply delivery monitor tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql`
+   Then apply API rate-limit tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql`
    For a brand-new database only, initialize with `./schema.sql` instead.
 3. Deploy: `npx wrangler deploy`
 4. Create the first admin once via POST `/api/admin/bootstrap` with `{key,email,password}`; remove the bootstrap secret after use.
@@ -32,6 +34,7 @@ Cloudflare Workers + Static Assets + D1. This release provides the application f
 - CI runs deterministic unit tests for MTF trend bias, partial-target backtest R-multiples, conservative stop-first handling, and malformed trade-level rejection.
 - The historical backtest endpoint simulates entries using cached 15m candles, 25%/25%/50% partial exits, and a conservative stop-first assumption when stop and target touch in the same candle. Fees/slippage are excluded; this is a research aid, not proof of profitability.
 - ABA KHQR/PayWay checkout still requires sandbox credentials and verified server callbacks before activation.
-- Before deploying this release to an existing database, apply additive migrations `0002_packages_4_5_6.sql`, `0003_web_push.sql`, and `0004_delivery_monitor.sql` in order. They create only new tables and indexes and preserve existing records. The Worker references `aster_market_frames`, `aster_notifications`, `aster_push_subscriptions`, `aster_notification_preferences`, and `aster_delivery_logs`.
+- Before deploying this release to an existing database, apply additive migrations `0002_packages_4_5_6.sql`, `0003_web_push.sql`, `0004_delivery_monitor.sql`, and `0005_security_rate_limits.sql` in order. They create only new tables and indexes and preserve existing records. The Worker references `aster_market_frames`, `aster_notifications`, `aster_push_subscriptions`, `aster_notification_preferences`, `aster_delivery_logs`, and `aster_rate_limits`.
 - Package 9 records per-channel delivery outcomes (in-app, Web Push, Telegram), provides per-user notification preferences, and gives admins a 24-hour delivery summary, recent delivery log, device counts, and a global Push kill switch.
+- Package 10 adds hashed per-IP rate limits for registration, login, admin bootstrap, push subscription/test and admin actions; caps JSON request bodies at 32 KB; validates email/password bounds and exact push-service hosts; blocks cross-origin mutations; and adds baseline browser security headers. Configure `RATE_LIMIT_SECRET` for keyed HMAC identifiers. Notification fan-out is processed in bounded batches of eight recipients.
 - Never enable live auto-scanning until the data provider returns valid, fresh candles for all desired symbols and the strategy has been forward-tested.

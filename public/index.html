@@ -99,7 +99,7 @@ async function loadChart(){
   if(!d.candles?.length)throw Error(d.error||"No candles available.");
   const points=d.candles.map(c=>({time:Math.floor(Date.parse(c.time.replace(" ","T")+"Z")/1000),open:c.open,high:c.high,low:c.low,close:c.close})).filter(c=>Number.isFinite(c.time));
   if(!points.length)throw Error("No valid chart candles.");
-  if(!chartInstance){chartInstance=LightweightCharts.createChart(host,{width:host.clientWidth,height:360,layout:{background:{color:"#0d1b16"},textColor:"#91a99a"},grid:{vertLines:{color:"#20372b"},horzLines:{color:"#20372b"}},rightPriceScale:{borderColor:"#20372b"},timeScale:{borderColor:"#20372b",timeVisible:true}});candleSeries=chartInstance.addCandlestickSeries({upColor:"#42e69a",downColor:"#ff626f",borderUpColor:"#42e69a",borderDownColor:"#ff626f",wickUpColor:"#42e69a",wickDownColor:"#ff626f"});addEventListener("resize",()=>chartInstance?.applyOptions({width:host.clientWidth}))}
+  if(!chartInstance){chartInstance=LightweightCharts.createChart(host,{width:host.clientWidth,height:360,layout:{background:{color:"#0d1b16"},textColor:"#91a99a"},grid:{vertLines:{color:"#20372b"},horzLines:{color:"#20372b"}},rightPriceScale:{borderColor:"#20372b"},timeScale:{borderColor:"#20372b",timeVisible:true}});candleSeries=chartInstance.addCandlestickSeries({upColor:"#72e7ff",downColor:"#ff718b",borderUpColor:"#72e7ff",borderDownColor:"#ff718b",wickUpColor:"#72e7ff",wickDownColor:"#ff718b"});addEventListener("resize",()=>chartInstance?.applyOptions({width:host.clientWidth}))}
   candleSeries.setData(points);
   if(chartLoadedSymbol!==sym){chartInstance.timeScale().fitContent();chartLoadedSymbol=sym}
   empty.classList.add("hide");

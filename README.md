@@ -35,7 +35,7 @@ Required to activate market scanning:
 - `MARKET_DATA_API_KEY` — Twelve Data API key.
 
 Recommended security:
-- `RATE_LIMIT_SECRET` — strong random secret used for HMAC-hashed rate-limit identifiers.
+- `RATE_LIMIT_SECRET` — strong random secret used for HMAC-hashed rate-limit identifiers. Until it is set, the Worker can use the configured bootstrap secret as the HMAC key; set `RATE_LIMIT_SECRET` before removing `OWNER_SETUP_SECRET`.
 - `ADMIN_BOOTSTRAP_KEY` or the existing `OWNER_SETUP_SECRET` — temporary strong secret used only for first admin creation; remove the configured bootstrap secret after the first admin is created.
 
 Optional integrations:

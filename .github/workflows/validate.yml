@@ -16,6 +16,8 @@ jobs:
         run: node --input-type=module --check < src/index.js
       - name: Check trading engine modules
         run: node --check src/trading-engine.mjs && node --check src/mtf-backtest.mjs
+      - name: Run backtest unit tests
+        run: node --test tests/*.test.mjs
       - name: Check inline browser JavaScript syntax
         run: |
           python3 - <<'PY'

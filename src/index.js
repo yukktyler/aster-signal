@@ -395,7 +395,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/admin/users"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
-  const r=await env.DB.prepare("SELECT id,email,role,status,membership_status,membership_expires_at,created_at FROM aster_users ORDER BY created_at DESC LIMIT 200").all();return json({users:r.results||[]});
+  const r=await env.DB.prepare("SELECT id,username,email,role,status,membership_status,membership_expires_at,created_at FROM aster_users ORDER BY created_at DESC LIMIT 200").all();return json({users:r.results||[]});
  }
  if(path==="/api/admin/users"&&method==="PATCH"){
   if(!isAdmin(me))return json({error:"Admin only."},403);

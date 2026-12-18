@@ -90,4 +90,5 @@ INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES
  ('trading_styles','SCALPING,SWING',unixepoch()),
  ('alerts_only','true',unixepoch()),
  ('registration_trial_days','7',unixepoch()),
+ ('registration_enabled','0',unixepoch()),
  ('scanner_enabled','false',unixepoch());

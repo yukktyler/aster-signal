@@ -76,6 +76,7 @@ See [docs/STREAMING_AND_LICENSE.md](docs/STREAMING_AND_LICENSE.md). Do not label
 - [Production readiness runbook](docs/PRODUCTION_READINESS.md)
 - [Market data reliability](docs/MARKET_DATA_RELIABILITY.md)
 - [Streaming and commercial licensing gate](docs/STREAMING_AND_LICENSE.md)
+- [ABA PayWay integration requirements and release gate](docs/PAYWAY_INTEGRATION_GATE.md)
 
 ## Safety and limitations
 

@@ -1,43 +1,86 @@
-# ASTER SIGNAL — Complete package
+# ASTER SIGNAL — Production Release
 
-Cloudflare Workers + Static Assets + D1. This release provides the application foundation, secure account APIs, admin bootstrap, signal storage and lifecycle tracking, market-data adapter, rule-based setup screening, optional AI risk review, Telegram alerts, and PWA shell.
+ASTER SIGNAL is a Cloudflare Worker + Static Assets + D1 trading-signal application. It includes secure accounts, admin bootstrap, a rule-based ICT/SMC-inspired setup screener, signal lifecycle tracking, cached market data, in-app notifications, optional Telegram/Web Push/AI review, and a PWA shell.
 
-## Deploy
-1. Configure Cloudflare Worker secrets (never commit them):
-   - `MARKET_DATA_API_KEY` — Twelve Data API key.
-   - `OPENAI_API_KEY` — optional AI risk review.
-   - `OPENAI_MODEL` — optional model override; default `gpt-4o-mini`.
-   - `ADMIN_BOOTSTRAP_KEY` — one-time strong secret for first admin creation.
-   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — optional Telegram notifications.
-   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` — Web Push (generate a matching P-256 VAPID key pair; public key is uncompressed 65-byte base64url, private key is 32-byte base64url scalar; subject should be a mailto: address or HTTPS URL).
-   - `RATE_LIMIT_SECRET` — recommended strong random secret used to HMAC-hash client IP identifiers for rate-limit records.
-2. For an existing ASTER database, apply the additive Package 4–6 migration:
-   `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql`
-   Then apply Web Push subscriptions: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql`
-   Then apply delivery monitor tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql`
-   Then apply API rate-limit tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql`
-   For a brand-new database only, initialize with `./schema.sql` instead.
-3. Deploy: `npx wrangler deploy`
-4. Create the first admin once via POST `/api/admin/bootstrap` with `{key,email,password}`; remove the bootstrap secret after use.
-5. Test `/api/health`, register/login, market feed, scan, signal tracking, and Telegram end-to-end.
+## Current runtime behavior
 
-## Important
-- The database migration only creates new `aster_*` tables and indexes; it does not drop, rename, or overwrite legacy tables.
-- Scanner runs on the five-minute Cron schedule but throttles scans to roughly 12 minutes. It tracks active signal outcomes each scheduled run.
-- The built-in screening logic is a transparent baseline, not a validated profitable strategy. It uses 15m structure/OTE/FVG/liquidity heuristics, EMA/RSI/ATR risk checks, plus 1h and 4h EMA trend alignment before publication. It does not yet cover every requested timeframe (1m/5m/30m/1D), news risk, or institutional order-flow data, and it does not guarantee a daily signal count.
-- Each symbol scan now requests 15m, 1h and 4h candle sets. This increases Twelve Data API credit use; confirm the provider plan supports the resulting request rate before enabling frequent scans.
-- Market symbols are mapped to Twelve Data identifiers (XAU/USD, BTC/USD, NDX). Provider coverage and plan limits vary; NAS100/NDX may be unavailable on the selected account. ASTER currently uses scheduled REST snapshots and cached 15-minute candles, not a true WebSocket stream.
-- AI is an optional risk reviewer only; it does not generate price data or guarantee correctness.
-- An in-app notification inbox records new-signal and TP/SL events. Telegram requires server secrets. Web Push uses VAPID and RFC 8291 aes128gcm encryption; users enable it from Notifications. On iPhone, users must add the site to the Home Screen and open the installed web app before granting notification permission (iOS/iPadOS 16.4+). Push delivery requires the additive `0003_web_push.sql` migration and all three VAPID secrets.
-- Expired or suspended memberships are denied access to authenticated trading/data APIs; authentication identity and logout remain available so users can recover their accounts. Admin accounts bypass membership expiry.
-- Signal publication is committed independently of notification delivery: an inbox or Telegram delivery failure is logged as a delivery issue and does not misreport an already-published signal as a failed scan.
-- CI runs deterministic unit tests for MTF trend bias, partial-target backtest R-multiples, conservative stop-first handling, and malformed trade-level rejection.
-- The historical backtest endpoint simulates entries using cached 15m candles, 25%/25%/50% partial exits, and a conservative stop-first assumption when stop and target touch in the same candle. Fees/slippage are excluded; this is a research aid, not proof of profitability.
-- ABA KHQR/PayWay checkout still requires sandbox credentials and verified server callbacks before activation.
-- Before deploying this release to an existing database, apply additive migrations `0002_packages_4_5_6.sql`, `0003_web_push.sql`, `0004_delivery_monitor.sql`, and `0005_security_rate_limits.sql` in order. They create only new tables and indexes and preserve existing records. The Worker references `aster_market_frames`, `aster_notifications`, `aster_push_subscriptions`, `aster_notification_preferences`, `aster_delivery_logs`, and `aster_rate_limits`.
-- Package 9 records per-channel delivery outcomes (in-app, Web Push, Telegram), provides per-user notification preferences, and gives admins a 24-hour delivery summary, recent delivery log, device counts, and a global Push kill switch.
-- Package 10 adds hashed per-IP rate limits for registration, login, admin bootstrap, push subscription/test and admin actions; caps JSON request bodies at 32 KB; validates email/password bounds and exact push-service hosts; blocks cross-origin mutations; and adds baseline browser security headers. Configure `RATE_LIMIT_SECRET` for keyed HMAC identifiers. Notification fan-out is processed in bounded batches of eight recipients.
-- Streaming architecture, Twelve Data WebSocket entitlements, and commercial-use licensing gates are documented in [`docs/STREAMING_AND_LICENSE.md`](docs/STREAMING_AND_LICENSE.md).\n- The staging and production verification checklist is in [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
-- Package 12 market data validation and cache-refresh behavior are documented in [`docs/MARKET_DATA_RELIABILITY.md`](docs/MARKET_DATA_RELIABILITY.md).
-- After deploying, run the read-only Worker smoke test with `node scripts/smoke-test.mjs https://YOUR-WORKER-URL` and run D1 diagnostics with `npx wrangler d1 execute aster-signal-production-db --remote --file=./scripts/production-check.sql`.
-- Never enable live auto-scanning until the data provider returns valid, fresh candles for all desired symbols and the strategy has been forward-tested.
+- Market data is currently Twelve Data REST snapshots, cached in D1. The chart checks the cached snapshot periodically; it is **not** a live WebSocket/tick stream.
+- Scanner schedule is every five minutes, with internal throttling. A provider key and valid coverage for each symbol are required.
+- XAUUSD maps to XAU/USD, BTCUSD to BTC/USD, and NAS100 to NDX. Confirm actual provider entitlement for each instrument.
+- Strategy output is a rule-based research tool, not verified financial performance or a guarantee of profitable signals.
+
+## Production database migration
+
+The existing Cloudflare D1 database was inspected before rollout. It contains the legacy tables `users`, `sessions`, `signals`, `notifications`, `scan_runs`, and `settings`. At audit time, the first five tables contained zero rows and `settings` contained seven rows.
+
+**Keep the legacy tables. Do not drop, rename, truncate, or reset them.** Migration `0001_core_legacy_bridge.sql` creates the new `aster_*` core tables and copies legacy key/value settings into `aster_settings` with `INSERT OR IGNORE`. The legacy `settings` table remains intact. Migrations `0002`–`0005` add the feature tables used by the current Worker.
+
+Back up D1 before applying the migrations. Run all five files in this exact order:
+
+```bash
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0001_core_legacy_bridge.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql
+```
+
+The migrations are additive and idempotent. Do not run `schema.sql` on the existing production database; it is for a fresh database only.
+
+## Cloudflare Worker secrets
+
+Set secrets in the Worker settings or with `npx wrangler secret put SECRET_NAME`. Never commit secret values or put them in frontend code.
+
+Required to activate market scanning:
+- `MARKET_DATA_API_KEY` — Twelve Data API key.
+
+Recommended security:
+- `RATE_LIMIT_SECRET` — strong random secret used for HMAC-hashed rate-limit identifiers.
+- `ADMIN_BOOTSTRAP_KEY` — temporary strong secret used only for first admin creation; remove after the first admin is created.
+- Existing `OWNER_SETUP_SECRET` is not automatically a substitute for `ADMIN_BOOTSTRAP_KEY` in this Worker version.
+
+Optional integrations:
+- `OPENAI_API_KEY` — optional AI risk review; default model is `gpt-4o-mini`, override with `OPENAI_MODEL`.
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — optional Telegram alerts.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — optional iPhone/PWA Web Push.
+
+Never paste keys into chat or commit them to GitHub. Use Cloudflare's encrypted secret settings.
+
+## Deploy and first admin
+
+After the database migrations and secrets are configured:
+
+```bash
+npx wrangler deploy
+```
+
+Create the first admin exactly once with `POST /api/admin/bootstrap` and JSON body `{ "key": "...", "email": "...", "password": "..." }`. Use a unique strong password of at least 12 characters. Remove `ADMIN_BOOTSTRAP_KEY` after the first admin has been created. Then sign in through the app.
+
+## Verify the production release
+
+1. `GET /api/health` must report `database: "connected"` and `schema: "ready"`.
+2. Run `node scripts/smoke-test.mjs https://aster-signal.darayuthhvom.workers.dev`.
+3. Run read-only D1 diagnostics:
+   `npx wrangler d1 execute aster-signal-production-db --remote --file=./scripts/production-check.sql`.
+4. Verify register/login, admin-only routes, signal scan, lifecycle events, and history.
+5. Test Telegram only after its two secrets are configured.
+6. Test Web Push only after all VAPID secrets are configured and an iPhone/iPad has installed the PWA to Home Screen.
+7. Confirm valid fresh market data independently for XAUUSD, BTCUSD, and NAS100/NDX before enabling scheduled scanning.
+
+## Live streaming and licensing
+
+See [docs/STREAMING_AND_LICENSE.md](docs/STREAMING_AND_LICENSE.md). Do not label cached REST snapshots as streaming. Do not expose a provider key in the browser. Customer-facing market data may require a commercial/business license and explicit WebSocket entitlement.
+
+## Documentation
+
+- [Production readiness runbook](docs/PRODUCTION_READINESS.md)
+- [Market data reliability](docs/MARKET_DATA_RELIABILITY.md)
+- [Streaming and commercial licensing gate](docs/STREAMING_AND_LICENSE.md)
+
+## Safety and limitations
+
+- The trading engine is a transparent rule-based baseline, not a verified profitable strategy.
+- Historical backtests exclude fees/slippage and are not proof of profitability.
+- Do not force a daily signal count or publish stale/invalid setups.
+- ABA KHQR/PayWay is not active until valid sandbox/production credentials and verified server callbacks are configured.
+- Never drop or truncate production D1 tables as a deployment workaround.

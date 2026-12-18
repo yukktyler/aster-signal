@@ -41,7 +41,7 @@ Required before creating the first administrator:
 - `ADMIN_BOOTSTRAP_KEY` or the existing `OWNER_SETUP_SECRET` — temporary strong secret. The Worker accepts either name for first-admin setup.
 
 Recommended:
-- `RATE_LIMIT_SECRET`
+- `RATE_LIMIT_SECRET`; until it is set, the Worker can use the configured bootstrap secret as the HMAC key. Set `RATE_LIMIT_SECRET` before removing `OWNER_SETUP_SECRET`.
 
 Optional:
 - `OPENAI_API_KEY` (AI risk review)

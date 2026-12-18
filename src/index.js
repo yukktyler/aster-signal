@@ -199,8 +199,13 @@ async function api(req,env,ctx){
  const u=new URL(req.url),path=u.pathname,method=req.method;requireDb(env);
  const me=await currentUser(req,env);
  if(path==="/api/health"&&method==="GET"){
-  let db="connected";try{await env.DB.prepare("SELECT 1").first()}catch{db="error"}
-  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider",timestamp:now()});
+  let db="connected",schema="ready";
+  try{
+   await env.DB.prepare("SELECT 1 FROM aster_users LIMIT 1").first();
+   await env.DB.prepare("SELECT 1 FROM aster_market_cache LIMIT 1").first();
+   await env.DB.prepare("SELECT 1 FROM aster_scan_runs LIMIT 1").first();
+  }catch(e){db="error";schema="missing_core_tables"}
+  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:db==="connected"&&!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider_or_schema",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);

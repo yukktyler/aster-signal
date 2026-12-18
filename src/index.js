@@ -1,39 +1,60 @@
-const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store"};
-const C="__Host-aster_session",TTL=1209600,enc=new TextEncoder();
-const ok=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...H,...extra}});
-const cookie=(v,age=TTL)=>C+"="+v+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+age;
-const readCookie=(r,n)=>((r.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(n+"="))||"").slice(n.length+1);
-const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
-const randomHex=(n=32)=>hex(crypto.getRandomValues(new Uint8Array(n)));
-const sha=async s=>hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
-async function hashPass(p,s){const salt=new Uint8Array(s.match(/.{2}/g).map(x=>parseInt(x,16)));const k=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveBits"]);return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},k,256));}
-const emailOK=s=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)&&s.length<=254;
-const usernameOK=s=>/^[a-zA-Z0-9_.-]{3,32}$/.test(s);
-const passOK=s=>typeof s==="string"&&s.length>=10&&s.length<=128;
-const num=(v,min,max)=>Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max;
-const now=()=>Math.floor(Date.now()/1000);
-async function getUser(r,env){const t=readCookie(r,C);if(!t)return null;const row=await env.DB.prepare("SELECT u.id,u.email,u.username,u.role,u.status,u.membership_plan,u.membership_expires_at,u.telegram_chat_id,u.telegram_enabled FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'").bind(await sha(t),now()).first();if(!row||(row.role!=="owner"&&row.membership_expires_at!==null&&row.membership_expires_at<=now()))return null;return row;}
-const pub=u=>({id:u.id,email:u.email,username:u.username,role:u.role,plan:u.membership_plan,expires_at:u.membership_expires_at,telegram_chat_id:u.telegram_chat_id||"",telegram_enabled:!!u.telegram_enabled});
-async function session(id,env){const t=randomHex();const n=now();await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)").bind(await sha(t),id,n+TTL,n).run();return t;}
-async function setting(env,key,fallback=""){const r=await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind(key).first();return r?.value??fallback;}
-async function putSetting(env,key,value,n){await env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(key,String(value),n).run();}
-async function notifySignal(env,signal){const users=await env.DB.prepare("SELECT id,telegram_chat_id,telegram_enabled FROM users WHERE role='user' AND status='active' AND (membership_expires_at IS NULL OR membership_expires_at>?)").bind(now()).all();const title=signal.symbol+" "+signal.direction+" · "+signal.style;const body="Entry "+signal.entry_min+"–"+signal.entry_max+" | SL "+signal.stop_loss+" | TP1 "+signal.take_profit_1+" | Confidence "+signal.confidence+"%";for(const u of users.results||[]){await env.DB.prepare("INSERT INTO notifications(user_id,signal_id,channel,title,body,created_at) VALUES(?,?,'website',?,?,?)").bind(u.id,signal.id,title,body,now()).run();if(u.telegram_enabled&&u.telegram_chat_id&&env.TELEGRAM_BOT_TOKEN){try{await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:u.telegram_chat_id,text:"ASTER SIGNAL\n"+title+"\n"+body})});}catch{}}}}
-async function ensureOwner(env,n){const password=env.OWNER_PASSWORD;if(typeof password!=="string"||password.length<10)return;const existing=await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();if(existing)return;const salt=randomHex(16);try{await env.DB.prepare("INSERT INTO users(email,username,password_hash,password_salt,role,status,membership_plan,trial_started_at,membership_expires_at,created_at,updated_at) VALUES('owner@aster.signal','owner',?,?,'owner','active','owner',?,NULL,?,?)").bind(await hashPass(password,salt),salt,n,n,n).run();await putSetting(env,"registration_enabled","0",n);}catch{}}\nasync function api(r,env){const url=new URL(r.url),p=url.pathname.replace(/\/+$/,"")||"/",m=r.method,n=now();await ensureOwner(env,n);if(r.headers.get("Origin")&&new URL(r.headers.get("Origin")).host!==url.host)return ok({error:"Origin not allowed"},403);let b={};if(["POST","PATCH","PUT"].includes(m)){try{b=await r.json();}catch{return ok({error:"Invalid JSON."},400);}}
-if(p==="/api/health"&&m==="GET"){try{await env.DB.prepare("SELECT 1").first();return ok({ok:true,service:"ASTER SIGNAL",scanner_enabled:false,market_data:"not_configured",ai_engine:"not_configured"});}catch{return ok({ok:false,error:"Database unavailable"},503);}}
-if(p==="/api/auth/register"&&m==="POST"){const e=String(b.email||"").trim().toLowerCase(),u=String(b.username||"").trim(),pw=b.password;if(!emailOK(e)||!usernameOK(u)||!passOK(pw))return ok({error:"Use a valid email, username and password (10+ characters)."},400);if(!(await env.DB.prepare("SELECT id FROM users WHERE role='owner'").first()))return ok({error:"Registration is not available yet."},403);if(await setting(env,"registration_enabled","0")!=="1")return ok({error:"New registrations are closed."},403);const days=Math.max(1,Math.min(90,Number(await setting(env,"registration_trial_days","7"))));const salt=randomHex(16);try{const x=await env.DB.prepare("INSERT INTO users(email,username,password_hash,password_salt,role,status,membership_plan,trial_started_at,membership_expires_at,created_at,updated_at) VALUES(?,?,?,?,'user','active','trial',?,?,?,?)").bind(e,u,await hashPass(pw,salt),salt,n,n+days*86400,n,n).run();const t=await session(x.meta.last_row_id,env);const user=await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(x.meta.last_row_id).first();return ok({ok:true,user:pub(user)},201,{"set-cookie":cookie(t)});}catch{return ok({error:"Email or username is already registered."},409);}}
-if(p==="/api/auth/login"&&m==="POST"){const l=String(b.login||"").trim(),pw=b.password;if(!l||typeof pw!=="string")return ok({error:"Enter username/email and password."},400);const u=await env.DB.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1").bind(l,l).first();if(!u||u.status!=="active"||await hashPass(pw,u.password_salt)!==u.password_hash)return ok({error:"Invalid login details or account unavailable."},401);if(u.role!=="owner"&&u.membership_expires_at!==null&&u.membership_expires_at<=n)return ok({error:"Membership expired. Contact the owner."},403);await env.DB.prepare("UPDATE users SET last_login_at=?,updated_at=? WHERE id=?").bind(n,n,u.id).run();return ok({ok:true,user:pub(u)},200,{"set-cookie":cookie(await session(u.id,env))});}
-if(p==="/api/auth/logout"&&m==="POST"){const t=readCookie(r,C);if(t)await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha(t)).run();return ok({ok:true},200,{"set-cookie":cookie("",0)});}
-const user=await getUser(r,env);if(p==="/api/auth/me"&&m==="GET")return user?ok({user:pub(user)}):ok({user:null},401);if(!user)return ok({error:"Authentication required."},401);
-if(p==="/api/signals"&&m==="GET"){const rows=await env.DB.prepare("SELECT id,symbol,direction,style,timeframe,entry_min,entry_max,stop_loss,take_profit_1,take_profit_2,take_profit_3,confidence,risk_reward,rationale,status,source,created_at,closed_at FROM signals ORDER BY created_at DESC LIMIT 100").all();return ok({signals:rows.results||[]});}
-if(p==="/api/notifications"&&m==="GET"){const rows=await env.DB.prepare("SELECT id,signal_id,channel,title,body,is_read,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return ok({notifications:rows.results||[]});}
-if(p==="/api/notifications/read"&&m==="PATCH"){if(b.all===true)await env.DB.prepare("UPDATE notifications SET is_read=1 WHERE user_id=?").bind(user.id).run();else if(Number.isInteger(b.id))await env.DB.prepare("UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?").bind(b.id,user.id).run();else return ok({error:"Invalid notification."},400);return ok({ok:true});}
-if(p==="/api/account/telegram"&&m==="PATCH"){const chat=String(b.telegram_chat_id||"").trim().slice(0,64),enabled=!!b.telegram_enabled;await env.DB.prepare("UPDATE users SET telegram_chat_id=?,telegram_enabled=?,updated_at=? WHERE id=?").bind(chat||null,enabled?1:0,n,user.id).run();return ok({ok:true});}
-if(user.role!=="owner")return ok({error:"Owner permission required."},403);
-if(p==="/api/owner/overview"&&m==="GET"){const users=await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) active,SUM(CASE WHEN membership_expires_at<=? THEN 1 ELSE 0 END) expired FROM users WHERE role='user'").bind(n).first();const signals=await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN status='ACTIVE' THEN 1 ELSE 0 END) active FROM signals").first();const settings=await env.DB.prepare("SELECT key,value FROM settings").all();return ok({users,signals,settings:settings.results||[],scanner_enabled:false,market_data_configured:false,ai_configured:false,telegram_configured:!!env.TELEGRAM_BOT_TOKEN});}
-if(p==="/api/owner/settings"&&m==="PATCH"){const allowed=["registration_trial_days","min_confidence","scan_interval_seconds","registration_enabled","markets","trading_styles"];const entries=Object.entries(b.settings||{});if(!entries.length||entries.some(([k])=>!allowed.includes(k)))return ok({error:"Invalid settings."},400);for(const [k,v] of entries){if(k==="registration_enabled"){await putSetting(env,k,v?"1":"0",n);continue;}if(k==="markets"||k==="trading_styles"){if(typeof v!=="string"||v.length>160)return ok({error:"Invalid "+k},400);await putSetting(env,k,v,n);continue;}const bounds={registration_trial_days:[1,90],min_confidence:[50,100],scan_interval_seconds:[60,3600]}[k];if(!num(v,bounds[0],bounds[1])||!Number.isInteger(Number(v)))return ok({error:k+" is outside allowed range."},400);await putSetting(env,k,Number(v),n);}return ok({ok:true});}
-if(p==="/api/owner/users"&&m==="GET"){const rows=await env.DB.prepare("SELECT id,email,username,status,membership_plan,trial_started_at,membership_expires_at,created_at,last_login_at FROM users WHERE role='user' ORDER BY created_at DESC LIMIT 500").all();return ok({users:rows.results||[]});}
-const um=p.match(/^\/api\/owner\/users\/(\d+)$/);if(um&&m==="PATCH"){const id=Number(um[1]),target=await env.DB.prepare("SELECT id,role,membership_expires_at FROM users WHERE id=?").bind(id).first();if(!target||target.role==="owner")return ok({error:"User not found."},404);const sets=[],vals=[];if(["active","suspended"].includes(b.status)){sets.push("status=?");vals.push(b.status);}if(["trial","paid","comp"].includes(b.membership_plan)){sets.push("membership_plan=?");vals.push(b.membership_plan);}if(Number.isInteger(b.extend_days)&&b.extend_days>=-3650&&b.extend_days<=3650){const base=b.extend_days<0?Math.max(n,target.membership_expires_at||n):Math.max(n,target.membership_expires_at||n);sets.push("membership_expires_at=?");vals.push(base+b.extend_days*86400);}if(Number.isInteger(b.set_expiry_days)&&b.set_expiry_days>=0&&b.set_expiry_days<=3650){sets.push("membership_expires_at=?");vals.push(n+b.set_expiry_days*86400);}if(b.reset_trial===true){const days=Number(await setting(env,"registration_trial_days","7"));sets.push("trial_started_at=?","membership_expires_at=?","membership_plan=?");vals.push(n,n+days*86400,"trial");}if(!sets.length)return ok({error:"No valid changes."},400);sets.push("updated_at=?");vals.push(n,id);await env.DB.prepare("UPDATE users SET "+sets.join(",")+" WHERE id=?").bind(...vals).run();return ok({ok:true});}
-if(p==="/api/owner/signals"&&m==="POST"){const symbols=["XAUUSD","BTCUSD","NAS100","USOIL"];const symbol=String(b.symbol||"").toUpperCase(),direction=String(b.direction||"").toUpperCase(),style=String(b.style||"").toUpperCase(),tf=String(b.timeframe||"");const vals=["entry_min","entry_max","stop_loss","take_profit_1","confidence"];if(!symbols.includes(symbol)||!["BUY","SELL"].includes(direction)||!["SCALPING","SWING"].includes(style)||!tf||vals.some(k=>!Number.isFinite(Number(b[k])))||Number(b.entry_min)>Number(b.entry_max)||!num(b.confidence,50,100)||String(b.rationale||"").trim().length<10)return ok({error:"Complete all signal fields with valid values and a rationale (10+ characters)."},400);const key=await sha(JSON.stringify([symbol,direction,style,tf,b.entry_min,b.entry_max,b.stop_loss,b.take_profit_1,n]));const x=await env.DB.prepare("INSERT INTO signals(symbol,direction,style,timeframe,entry_min,entry_max,stop_loss,take_profit_1,take_profit_2,take_profit_3,confidence,risk_reward,rationale,status,source,created_at,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,'ACTIVE','owner_manual',?,?)").bind(symbol,direction,style,tf,Number(b.entry_min),Number(b.entry_max),Number(b.stop_loss),Number(b.take_profit_1),b.take_profit_2===""||b.take_profit_2==null?null:Number(b.take_profit_2),b.take_profit_3===""||b.take_profit_3==null?null:Number(b.take_profit_3),Number(b.confidence),b.risk_reward?Number(b.risk_reward):null,String(b.rationale).trim().slice(0,2000),n,key).run();const sig=await env.DB.prepare("SELECT * FROM signals WHERE id=?").bind(x.meta.last_row_id).first();await notifySignal(env,sig);return ok({ok:true,signal:sig},201);}
-const sm=p.match(/^\/api\/owner\/signals\/(\d+)$/);if(sm&&m==="PATCH"){const status=String(b.status||"");if(!["ACTIVE","TP1","TP2","TP3","SL","CANCELLED","EXPIRED"].includes(status))return ok({error:"Invalid signal status."},400);await env.DB.prepare("UPDATE signals SET status=?,closed_at=? WHERE id=?").bind(status,status==="ACTIVE"?null:n,Number(sm[1])).run();return ok({ok:true});}
-return ok({error:"Not found."},404);}
-export default {async fetch(request,env){const u=new URL(request.url);if(u.pathname.startsWith("/api/")){try{return await api(request,env);}catch(e){return ok({error:"Server error. Check Worker logs."},500);}}return env.ASSETS.fetch(request);}};
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      if (url.pathname === "/api/health" && request.method === "GET") {
+        let database = "not_configured";
+        try {
+          if (env.DB) {
+            await env.DB.prepare("SELECT 1 AS ok").first();
+            database = "connected";
+          }
+        } catch {
+          database = "error";
+        }
+        return json({
+          name: "ASTER SIGNAL",
+          status: "online",
+          version: "0.1.0-foundation",
+          database,
+          marketData: "not_configured",
+          ai: "not_configured",
+          scanner: "disabled_until_verified",
+          timestamp: new Date().toISOString()
+        });
+      }
+      if (url.pathname === "/api/markets" && request.method === "GET") {
+        return json({
+          status: "provider_not_configured",
+          message: "Live market data is unavailable until a supported provider is configured.",
+          symbols: ["XAUUSD", "BTCUSD", "NAS100"],
+          markets: []
+        }, 503);
+      }
+      if (url.pathname === "/api/signals" && request.method === "GET") {
+        if (!env.DB) return json({ signals: [], status: "database_not_configured" }, 503);
+        try {
+          const result = await env.DB.prepare(
+            "SELECT id, symbol, direction, timeframe, entry_price, stop_loss, tp1, tp2, tp3, status, grade, confidence, rationale, created_at, expires_at FROM trading_signals ORDER BY created_at DESC LIMIT 50"
+          ).all();
+          return json({ signals: result.results || [] });
+        } catch {
+          return json({ signals: [], status: "schema_not_applied" }, 503);
+        }
+      }
+      return json({ error: "API route not implemented yet." }, 404);
+    }
+    return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(event, env, ctx) {
+    // Scanner intentionally remains disabled until live data and AI adapters
+    // are configured and validated. Cron is only a scheduling foundation.
+    console.log("ASTER SIGNAL scheduled event received; scanner remains disabled pending provider verification.");
+  }
+};

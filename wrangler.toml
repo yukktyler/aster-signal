@@ -11,3 +11,6 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "aster-signal-production-db"
 database_id = "face1a17-78f3-4520-82de-2b59a8964fc6"
+
+[triggers]
+crons = ["*/5 * * * *"]

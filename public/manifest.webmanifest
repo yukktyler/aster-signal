@@ -1,17 +1,14 @@
 {
-  "name": "ASTER SIGNAL — Market Intelligence",
-  "short_name": "ASTER SIGNAL",
-  "description": "AI-assisted market analysis and verified trading alerts.",
+  "id": "/",
+  "name": "ASTER SIGNAL",
+  "short_name": "ASTER",
+  "description": "Minimal, clear trading intelligence.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f6fb",
-  "theme_color": "#f4f6fb",
+  "background_color": "#07110e",
+  "theme_color": "#07110e",
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

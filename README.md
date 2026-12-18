@@ -26,3 +26,5 @@ Hybrid AI + technical-analysis Forex signal platform.
 
 ## Important
 The scanner must not fabricate market prices or signals. Until a supported live market-data provider is configured and validated, scanning stays disabled. Confidence is an internal score, not a probability of winning. Validate performance with backtesting and forward testing before publishing performance claims.
+
+<!-- Cloudflare Git deployment trigger: 2026-12-18 -->

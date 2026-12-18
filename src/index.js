@@ -81,6 +81,31 @@ async function handleApi(request, env) {
     } catch { return json({ ok: false, error: "Database unavailable" }, 503); }
   }
 
+  if (path === "/api/setup/owner" && method === "POST") {
+    const configuredSecret = env.OWNER_SETUP_SECRET;
+    const suppliedSecret = String(body.setup_secret || "");
+    if (!configuredSecret || suppliedSecret.length < 24 || suppliedSecret !== configuredSecret)
+      return json({ error: "Owner setup is not authorized." }, 403);
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+    if (existing) return json({ error: "Owner account has already been initialized." }, 409);
+    const email = String(body.email || "").trim().toLowerCase();
+    const username = String(body.username || "").trim();
+    const password = body.password;
+    if (!validEmail(email) || !validUsername(username) || !validPassword(password))
+      return json({ error: "Use a valid email, username (3–32 characters), and password (at least 10 characters)." }, 400);
+    const salt = randomHex(16);
+    const hash = await passwordHash(password, salt);
+    try {
+      const result = await env.DB.prepare(
+        "INSERT INTO users(email,username,password_hash,password_salt,role,status,membership_plan,trial_started_at,membership_expires_at,created_at,updated_at) VALUES(?,?,?,?,'owner','active','owner',?,?,?,?)"
+      ).bind(email, username, hash, salt, now, null, now, now).run();
+      const token = await issueSession(result.meta.last_row_id, env);
+      return json({ ok: true, message: "Owner account created." }, 201, { "set-cookie": cookie(token) });
+    } catch {
+      return json({ error: "Email or username is already in use." }, 409);
+    }
+  }
+
   if (path === "/api/auth/register" && method === "POST") {
     const email = String(body.email || "").trim().toLowerCase();
     const username = String(body.username || "").trim();

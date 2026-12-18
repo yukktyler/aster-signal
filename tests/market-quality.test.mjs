@@ -27,13 +27,13 @@ test("rejects duplicate or out-of-order timestamps", () => {
 });
 
 test("rejects malformed and inconsistent OHLC", () => {
- assert.equal(validateCandles([candle("2026-12-18 12:00:00",100,99,95,102)],{nowMs:now}).reason,"INCONSISTENT_OHLC");
- assert.equal(validateCandles([candle("2026-12-18 12:00:00",0,105,95,102)],{nowMs:now}).reason,"INVALID_OHLC");
+ assert.equal(validateCandles([candle("2026-12-18 12:00:00",100,99,95,102)],{nowMs:now,minCount:1}).reason,"INCONSISTENT_OHLC");
+ assert.equal(validateCandles([candle("2026-12-18 12:00:00",0,105,95,102)],{nowMs:now,minCount:1}).reason,"INVALID_OHLC");
 });
 
 test("rejects stale and future candles", () => {
- assert.equal(validateCandles([candle("2026-12-18 10:00:00")],{nowMs:now,maxAgeMs:60_000}).reason,"STALE_CANDLE");
- assert.equal(validateCandles([candle("2026-12-18 13:00:00")],{nowMs:now}).reason,"FUTURE_CANDLE");
+ assert.equal(validateCandles([candle("2026-12-18 10:00:00")],{nowMs:now,maxAgeMs:60_000,minCount:1}).reason,"STALE_CANDLE");
+ assert.equal(validateCandles([candle("2026-12-18 13:00:00")],{nowMs:now,minCount:1}).reason,"FUTURE_CANDLE");
 });
 
 test("classifies cached snapshot age transparently", () => {

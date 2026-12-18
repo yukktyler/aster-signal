@@ -1,0 +1,36 @@
+name: Validate ASTER Worker
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker module syntax
+        run: node --input-type=module --check < src/index.js
+      - name: Check trading engine modules
+        run: node --check src/trading-engine.mjs && node --check src/mtf-backtest.mjs
+      - name: Check inline browser JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.active=False; self.parts=[]
+              def handle_starttag(self, tag, attrs):
+                  if tag=="script": self.active=True
+              def handle_endtag(self, tag):
+                  if tag=="script": self.active=False
+              def handle_data(self, data):
+                  if self.active: self.parts.append(data)
+          p=Scripts()
+          p.feed(open("public/index.html", encoding="utf-8").read())
+          open("/tmp/aster-inline.js","w",encoding="utf-8").write("\n".join(p.parts))
+          PY
+          node --check /tmp/aster-inline.js

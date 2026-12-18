@@ -16,8 +16,8 @@ async function check(name,fn){
 }
 await check("Worker health and D1 connection",async()=>{
  const r=await request("/api/health");if(!r.ok)throw Error("HTTP "+r.status);
- const d=await r.json();if(d.status!=="online"||d.database!=="connected")throw Error(JSON.stringify({status:d.status,database:d.database}));
- return "version "+d.version;
+ const d=await r.json();if(d.status!=="online"||d.database!=="connected"||d.schema!=="ready")throw Error(JSON.stringify({status:d.status,database:d.database,schema:d.schema}));
+ return "version "+d.version+", core schema ready";
 });
 await check("Market API responds safely",async()=>{
  const r=await request("/api/markets");if(!r.ok)throw Error("HTTP "+r.status);
@@ -28,7 +28,7 @@ await check("Protected API rejects anonymous access",async()=>{
  const r=await request("/api/admin/delivery");if(r.status!==401)throw Error("Expected HTTP 401, received "+r.status);
  return "HTTP 401 as expected";
 });
-for(const path of ["/","/manifest.webmanifest","/sw.js","/aster-mark.svg","/icon.svg"]){
+for(const path of ["/","/manifest.webmanifest","/sw.js","/aster-mark.svg","/aster-mask.svg","/aster-icon-192.png","/aster-icon-512.png","/apple-touch-icon.png"]){
  await check("Static asset "+path,async()=>{
   const r=await request(path);if(!r.ok)throw Error("HTTP "+r.status);
   const text=await r.text();if(!text.length)throw Error("empty response");

@@ -170,7 +170,7 @@ async function runScan(env,source="manual"){
     outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score,multiTimeframe:a.multiTimeframe,notificationDelivery:deliveryErrors.length?"PARTIAL":"OK"});
    }catch(e){outcomes.push({symbol,status:"ERROR",reason:e.message})}
   }
-  const status=outcomes.some(x=>x.status==="PUBLISHED")?"COMPLETED":"NO_SETUP";
+  const status=outcomes.some(x=>x.status==="PUBLISHED")?"COMPLETED":outcomes.length>0&&outcomes.every(x=>x.status==="ERROR")?"ERROR":"NO_SETUP";
   await env.DB.prepare("UPDATE aster_scan_runs SET status=?,summary=?,finished_at=? WHERE id=?").bind(status,JSON.stringify(outcomes),now(),runId).run();
   return {runId,status,outcomes};
  }catch(e){await env.DB.prepare("UPDATE aster_scan_runs SET status='ERROR',summary=?,finished_at=? WHERE id=?").bind(e.message,now(),runId).run();throw e}

@@ -1,1 +1,19 @@
-{"id":"/","name":"ASTER SIGNAL","short_name":"ASTER","description":"Verified trading intelligence","start_url":"/","scope":"/","display":"standalone","background_color":"#07110e","theme_color":"#07110e","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{
+  "id": "/",
+  "name": "ASTER SIGNAL",
+  "short_name": "ASTER",
+  "description": "ASTER SIGNAL — multi-timeframe trading intelligence",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07110e",
+  "theme_color": "#07110e",
+  "icons": [
+    {
+      "src": "/aster-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

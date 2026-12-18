@@ -61,6 +61,8 @@ jobs:
           assert expected.issubset(actual), expected-actual
           print("Core + package migrations are additive/idempotent, preserve legacy rows, and import settings.")
           PY
+      - name: Check menu-only username/password UI contract
+        run: node scripts/check-ui-contract.mjs
       - name: Check inline browser JavaScript syntax
         run: |
           python3 - <<'PY'

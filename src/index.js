@@ -236,9 +236,10 @@ async function api(req,env,ctx){
  if(path==="/api/auth/logout"&&method==="POST"){const raw=cookie(req,"aster_session");if(raw)await env.DB.prepare("DELETE FROM aster_sessions WHERE token_hash=?").bind(await digest(raw)).run();return json({ok:true},200,clearCookie)}
  if(path==="/api/auth/me"&&method==="GET")return json({user:me});
  if(path==="/api/admin/bootstrap"&&method==="POST"){
-  if(!env.ADMIN_BOOTSTRAP_KEY)return json({error:"Admin bootstrap is disabled until ADMIN_BOOTSTRAP_KEY is set."},503);
+  const bootstrapKey=env.ADMIN_BOOTSTRAP_KEY||env.OWNER_SETUP_SECRET;
+  if(!bootstrapKey)return json({error:"Admin bootstrap is disabled until an ADMIN_BOOTSTRAP_KEY or OWNER_SETUP_SECRET is configured."},503);
   if(!await checkRateLimit(env,req,"admin-bootstrap",5,3600))return json({error:"Too many bootstrap attempts. Try again later."},429);
-  const b=await body(req);if(b.key!==env.ADMIN_BOOTSTRAP_KEY)return json({error:"Invalid bootstrap key."},403);
+  const b=await body(req);if(b.key!==bootstrapKey)return json({error:"Invalid bootstrap key."},403);
   const admins=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE role='admin'").first();if(admins?.n)return json({error:"An administrator already exists."},409);
   const credentials=validateCredentials(b.email,b.password,{minimum:12,maximum:128});if(!credentials.ok)return json({error:credentials.reason},400);const {email,password:pw}=credentials;
   const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,role,membership_status) VALUES(?,?,?,'admin','lifetime')").bind(uid,email,await passwordHash(pw)).run();

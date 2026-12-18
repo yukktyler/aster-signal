@@ -1,4 +1,5 @@
 import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
+import { accountChangeBlockReason } from "./security-rules.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
@@ -241,7 +242,11 @@ async function api(req,env,ctx){
   const b=await body(req);if(!b.id)return json({error:"User id required."},400);
   const sets=[],vals=[];for(const k of ["role","status","membership_status","membership_expires_at"]){if(b[k]!==undefined){sets.push(k+"=?");vals.push(b[k])}}
   if(!sets.length)return json({error:"No changes provided."},400);
-  if(b.id===me.id&&(b.role==="user"||b.status==="suspended"))return json({error:"You cannot remove administrator access or suspend your own account."},400);
+  const target=await env.DB.prepare("SELECT id,role,status FROM aster_users WHERE id=?").bind(b.id).first();
+  if(!target)return json({error:"User not found."},404);
+  const adminCount=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE role='admin' AND status='active'").first();
+  const blocked=accountChangeBlockReason(me,target,b,adminCount?.n||0);
+  if(blocked)return json({error:blocked},400);
   if(b.role!==undefined&&!["user","admin"].includes(b.role))return json({error:"Invalid role."},400);
   if(b.status!==undefined&&!["active","suspended"].includes(b.status))return json({error:"Invalid account status."},400);
   if(b.membership_status!==undefined&&!["trial","active","expired","lifetime","suspended"].includes(b.membership_status))return json({error:"Invalid membership status."},400);

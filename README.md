@@ -36,8 +36,7 @@ Required to activate market scanning:
 
 Recommended security:
 - `RATE_LIMIT_SECRET` — strong random secret used for HMAC-hashed rate-limit identifiers.
-- `ADMIN_BOOTSTRAP_KEY` — temporary strong secret used only for first admin creation; remove after the first admin is created.
-- Existing `OWNER_SETUP_SECRET` is not automatically a substitute for `ADMIN_BOOTSTRAP_KEY` in this Worker version.
+- `ADMIN_BOOTSTRAP_KEY` or the existing `OWNER_SETUP_SECRET` — temporary strong secret used only for first admin creation; remove the configured bootstrap secret after the first admin is created.
 
 Optional integrations:
 - `OPENAI_API_KEY` — optional AI risk review; default model is `gpt-4o-mini`, override with `OPENAI_MODEL`.

@@ -1,8 +1,8 @@
 const PUSH_HOSTS=new Set(["fcm.googleapis.com","updates.push.services.mozilla.com","push.services.mozilla.com","web.push.apple.com","notify.windows.com"]);
 export function validateCredentials(email,password,{minimum=10,maximum=128}={}){
  const e=String(email||"").trim().toLowerCase(),p=String(password||"");
- if(e.length>254||! /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e))return {ok:false,reason:"Use a valid email address."};
- if(p.length<minimum||p.length>maximum)return {ok:false,reason:`Password must be between ${minimum} and ${maximum} characters.`};
+ if(e.length>254||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))return {ok:false,reason:"Use a valid email address."};
+ if(p.length<minimum||p.length>maximum)return {ok:false,reason:\`Password must be between \${minimum} and \${maximum} characters.\`};
  return {ok:true,email:e,password:p};
 }
 export function validatePushEndpoint(value){

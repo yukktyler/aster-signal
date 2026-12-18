@@ -41,6 +41,7 @@ jobs:
             "migrations/0003_web_push.sql",
             "migrations/0004_delivery_monitor.sql",
             "migrations/0005_security_rate_limits.sql",
+            "migrations/0006_username_auth.sql",
           ]
           for path in migrations:
             sql=open(path,encoding="utf-8").read()
@@ -51,6 +52,7 @@ jobs:
           assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0]==1
           assert db.execute("SELECT value FROM settings WHERE key='scanner_enabled'").fetchone()[0]=="1"
           assert db.execute("SELECT setting_value FROM aster_settings WHERE setting_key='scanner_enabled'").fetchone()[0]=="1"
+          assert db.execute("SELECT username FROM aster_users LIMIT 1").fetchone()[0].startswith("user_")
           expected={"aster_users","aster_sessions","aster_signals","aster_signal_events","aster_market_cache","aster_scan_runs","aster_settings","aster_audit","aster_login_attempts","aster_market_frames","aster_notifications","aster_push_subscriptions","aster_notification_preferences","aster_delivery_logs","aster_rate_limits"}
           actual={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           assert expected.issubset(actual), expected-actual

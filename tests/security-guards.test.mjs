@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateCredentials,validatePushEndpoint,isSameOriginMutation,securityHeaders} from "../src/security-guards.mjs";
+import {validateCredentials,validateUsername,validatePushEndpoint,isSameOriginMutation,securityHeaders} from "../src/security-guards.mjs";
 
 test("normalizes valid email and accepts a strong password",()=>{
  const r=validateCredentials(" USER@example.com ","a-secure-password");
@@ -31,4 +31,11 @@ test("adds baseline browser security headers",()=>{
  assert.equal(h.get("X-Content-Type-Options"),"nosniff");
  assert.equal(h.get("X-Frame-Options"),"DENY");
  assert.equal(h.get("Referrer-Policy"),"strict-origin-when-cross-origin");
+});
+
+test("validates case-insensitive username format",()=>{
+ assert.deepEqual(validateUsername("Trader_01"),{ok:true,username:"trader_01"});
+ assert.equal(validateUsername("ab").ok,false);
+ assert.equal(validateUsername("bad name").ok,false);
+ assert.equal(validateUsername("name@example.com").ok,false);
 });

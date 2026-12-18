@@ -1,4 +1,9 @@
 const PUSH_HOSTS=new Set(["fcm.googleapis.com","updates.push.services.mozilla.com","push.services.mozilla.com","web.push.apple.com","notify.windows.com"]);
+export function validateUsername(value){
+ const username=String(value||"").trim().toLowerCase();
+ if(!/^[a-z0-9_]{3,24}$/.test(username))return {ok:false,reason:"Username must be 3–24 characters using letters, numbers, or underscores."};
+ return {ok:true,username};
+}
 export function validateCredentials(email,password,{minimum=8,maximum=128}={}){
  const e=String(email||"").trim().toLowerCase(),p=String(password||"");
  if(e.length>254||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))return {ok:false,reason:"Use a valid email address."};

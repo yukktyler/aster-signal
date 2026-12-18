@@ -2,10 +2,10 @@ import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
 import { accountChangeBlockReason } from "./security-rules.mjs";
 import { sendWebPush } from "./push.mjs";
 import { notificationAllowed } from "./notification-rules.mjs";
-import { validateCredentials, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
+import { validateCredentials, validateUsername, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 import { validateCandles, classifyFreshness } from "./market-quality.mjs";
-const VERSION = "1.1.1";
+const VERSION = "1.2.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
 const MARKET_SYMBOLS = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NAS100: "NDX" };
 const json = (data, status=200, headers={}) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers}});
@@ -60,7 +60,7 @@ async function verifyPassword(password,stored){
 }
 async function currentUser(req,env){
  const raw=cookie(req,"aster_session");if(!raw)return null;
- const row=await env.DB.prepare("SELECT u.id,u.email,u.role,u.status,u.membership_status,u.membership_expires_at FROM aster_sessions s JOIN aster_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?").bind(await digest(raw),now()).first();
+ const row=await env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.status,u.membership_status,u.membership_expires_at FROM aster_sessions s JOIN aster_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?").bind(await digest(raw),now()).first();
  if(!row||row.status!=="active")return null;
  if(row.membership_expires_at&&row.membership_expires_at<now())row.membership_status="expired";
  return row;
@@ -215,29 +215,32 @@ async function api(req,env,ctx){
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);
-  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});
+  const b=await body(req),usernameCheck=validateUsername(b.username),credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});
+  if(!usernameCheck.ok)return json({error:usernameCheck.reason},400);
   if(!credentials.ok)return json({error:credentials.reason},400);
-  const {email,password:pw}=credentials;
-  const count=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE email=?").bind(email).first();if(count?.n)return json({error:"An account with this email already exists."},409);
+  const {username}=usernameCheck,{email,password:pw}=credentials;
+  const duplicate=await env.DB.prepare("SELECT username,email FROM aster_users WHERE username=? COLLATE NOCASE OR email=?").bind(username,email).first();
+  if(duplicate)return json({error:duplicate.username?.toLowerCase()===username?"That username is already taken.":"An account with this email already exists."},409);
   const uid=id(),expires=new Date(Date.now()+7*86400000).toISOString();
-  await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,membership_status,membership_expires_at) VALUES(?,?,?,'trial',?)").bind(uid,email,await passwordHash(pw),expires).run();
+  await env.DB.prepare("INSERT INTO aster_users(id,username,email,password_hash,membership_status,membership_expires_at) VALUES(?,?,?,?,\'trial\',?)").bind(uid,username,email,await passwordHash(pw),expires).run();
   const token=b64(crypto.getRandomValues(new Uint8Array(32)));await env.DB.prepare("INSERT INTO aster_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),uid,new Date(Date.now()+7*86400000).toISOString()).run();
-  await audit(env,uid,"REGISTER",email);return json({user:{id:uid,email,role:"user",membership_status:"trial",membership_expires_at:expires}},201,secureCookie(token,604800));
+  await audit(env,uid,"REGISTER",username);return json({user:{id:uid,username,email,role:"user",membership_status:"trial",membership_expires_at:expires}},201,secureCookie(token,604800));
  }
  if(path==="/api/auth/login"&&method==="POST"){
   if(!await checkRateLimit(env,req,"login",25,900))return json({error:"Too many login attempts from this network. Try again later."},429);
-  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:1,maximum:128});
-  if(!credentials.ok)return json({error:"Invalid email or password."},401);
-  const {email,password:pw}=credentials;
-  const tries=await env.DB.prepare("SELECT COUNT(*) n FROM aster_login_attempts WHERE email=? AND attempted_at>datetime('now','-15 minutes')").bind(email).first();
+  const b=await body(req),raw=String(b.username||b.email||"").trim(),isEmail=raw.includes("@");
+  const identifierCheck=isEmail?validateCredentials(raw,b.password,{minimum:1,maximum:128}):validateUsername(raw);
+  if(!identifierCheck.ok)return json({error:"Invalid username or password."},401);
+  const identifier=isEmail?identifierCheck.email:identifierCheck.username,pw=String(b.password||"");
+  const tries=await env.DB.prepare("SELECT COUNT(*) n FROM aster_login_attempts WHERE email=? AND attempted_at>datetime('now','-15 minutes')").bind(identifier).first();
   if((tries?.n||0)>=8)return json({error:"Too many attempts. Try again later."},429);
-  const user=await env.DB.prepare("SELECT * FROM aster_users WHERE email=?").bind(email).first();
+  const user=await env.DB.prepare("SELECT * FROM aster_users WHERE username=? COLLATE NOCASE OR email=?").bind(identifier,identifier).first();
   if(!user||user.status!=="active"||!(await verifyPassword(pw,user.password_hash))){
-   await env.DB.prepare("INSERT INTO aster_login_attempts(email,attempted_at) VALUES(?,?)").bind(email,now()).run();return json({error:"Invalid email or password."},401);
+   await env.DB.prepare("INSERT INTO aster_login_attempts(email,attempted_at) VALUES(?,?)").bind(identifier,now()).run();return json({error:"Invalid username or password."},401);
   }
-  await env.DB.prepare("DELETE FROM aster_login_attempts WHERE email=?").bind(email).run();
+  await env.DB.prepare("DELETE FROM aster_login_attempts WHERE email=?").bind(identifier).run();
   const token=b64(crypto.getRandomValues(new Uint8Array(32)));await env.DB.prepare("INSERT INTO aster_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,new Date(Date.now()+7*86400000).toISOString()).run();
-  await audit(env,user.id,"LOGIN",email);return json({user:{id:user.id,email:user.email,role:user.role,membership_status:user.membership_status,membership_expires_at:user.membership_expires_at}},200,secureCookie(token,604800));
+  await audit(env,user.id,"LOGIN",user.username||user.email);return json({user:{id:user.id,username:user.username,email:user.email,role:user.role,membership_status:user.membership_status,membership_expires_at:user.membership_expires_at}},200,secureCookie(token,604800));
  }
  if(path==="/api/auth/logout"&&method==="POST"){const raw=cookie(req,"aster_session");if(raw)await env.DB.prepare("DELETE FROM aster_sessions WHERE token_hash=?").bind(await digest(raw)).run();return json({ok:true},200,clearCookie)}
  if(path==="/api/auth/me"&&method==="GET")return json({user:me});
@@ -247,9 +250,12 @@ async function api(req,env,ctx){
   if(!await checkRateLimit(env,req,"admin-bootstrap",5,3600))return json({error:"Too many bootstrap attempts. Try again later."},429);
   const b=await body(req);if(b.key!==bootstrapKey)return json({error:"Invalid bootstrap key."},403);
   const admins=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE role='admin'").first();if(admins?.n)return json({error:"An administrator already exists."},409);
-  const credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});if(!credentials.ok)return json({error:credentials.reason},400);const {email,password:pw}=credentials;
-  const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,role,membership_status) VALUES(?,?,?,'admin','lifetime')").bind(uid,email,await passwordHash(pw)).run();
-  await audit(env,uid,"ADMIN_BOOTSTRAP",email);return json({ok:true,message:"Admin created. Sign in normally."},201);
+  const usernameCheck=validateUsername(b.username),credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});
+  if(!usernameCheck.ok)return json({error:usernameCheck.reason},400);if(!credentials.ok)return json({error:credentials.reason},400);
+  const {username}=usernameCheck,{email,password:pw}=credentials;
+  const duplicate=await env.DB.prepare("SELECT id FROM aster_users WHERE username=? COLLATE NOCASE OR email=?").bind(username,email).first();if(duplicate)return json({error:"Username or email already exists."},409);
+  const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,username,email,password_hash,role,membership_status) VALUES(?,?,?,?,\'admin\',\'lifetime\')").bind(uid,username,email,await passwordHash(pw)).run();
+  await audit(env,uid,"ADMIN_BOOTSTRAP",username);return json({ok:true,message:"Admin created. Sign in normally."},201);
  }
  const publicApiPaths=new Set(["/api/health","/api/auth/register","/api/auth/login","/api/auth/logout","/api/auth/me","/api/admin/bootstrap","/api/markets"]);
  if(path.startsWith("/api/")&&!me&&!publicApiPaths.has(path))return json({error:"Authentication required."},401);

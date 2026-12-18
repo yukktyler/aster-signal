@@ -2,6 +2,7 @@ import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
 import { accountChangeBlockReason } from "./security-rules.mjs";
 import { sendWebPush } from "./push.mjs";
 import { notificationAllowed } from "./notification-rules.mjs";
+import { validateCredentials, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
@@ -17,7 +18,21 @@ const unb64 = s => Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const cookie = (r,n) => (r.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(n+"="))?.slice(n.length+1);
 const secureCookie = (v,maxAge) => ({ "set-cookie": `aster_session=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}` });
 const clearCookie = {"set-cookie":"aster_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"};
-const body = async r => { try{return await r.json()}catch{return {}} };
+const body = async r => {
+ const length=Number(r.headers.get("content-length")||0);
+ if(length>32768)throw Object.assign(new Error("Request body exceeds 32 KB."),{status:413});
+ const raw=await r.text();if(raw.length>32768)throw Object.assign(new Error("Request body exceeds 32 KB."),{status:413});
+ try{return JSON.parse(raw)}catch{return {}}
+};
+async function checkRateLimit(env,req,route,limit,windowSeconds){
+ const ip=req.headers.get("cf-connecting-ip")||"unknown";
+ const keyHash=await digest(route+":"+ip),stamp=Math.floor(Date.now()/1000),updated=now();
+ await env.DB.prepare("INSERT INTO aster_rate_limits(key_hash,route,window_started_at,attempts,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key_hash,route) DO UPDATE SET attempts=CASE WHEN window_started_at+?<=? THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at+?<=? THEN ? ELSE window_started_at END,updated_at=excluded.updated_at")
+ .bind(keyHash,route,stamp,1,updated,windowSeconds,stamp,windowSeconds,stamp,stamp,updated).run();
+ const row=await env.DB.prepare("SELECT attempts FROM aster_rate_limits WHERE key_hash=? AND route=?").bind(keyHash,route).first();
+ return Number(row?.attempts||0)<=limit;
+}
+const withSecurityHeaders=response=>new Response(response.body,{status:response.status,statusText:response.statusText,headers:securityHeaders(response.headers)});
 const audit = (env,actor,action,details="") => env.DB.prepare("INSERT INTO aster_audit(id,actor_id,action,details) VALUES(?,?,?,?)").bind(id(),actor,action,String(details).slice(0,1000)).run();
 async function passwordHash(password){
  const salt=crypto.getRandomValues(new Uint8Array(16));
@@ -175,8 +190,10 @@ async function api(req,env,ctx){
   return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,marketData:!!env.MARKET_DATA_API_KEY,ai:!!env.OPENAI_API_KEY,scanner:!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){
-  const b=await body(req),email=String(b.email||"").trim().toLowerCase(),pw=String(b.password||"");
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||pw.length<10)return json({error:"Use a valid email and a password of at least 10 characters."},400);
+  if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);
+  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:10,maximum:128});
+  if(!credentials.ok)return json({error:credentials.reason},400);
+  const {email,password:pw}=credentials;
   const count=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE email=?").bind(email).first();if(count?.n)return json({error:"An account with this email already exists."},409);
   const uid=id(),expires=new Date(Date.now()+7*86400000).toISOString();
   await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,membership_status,membership_expires_at) VALUES(?,?,?,'trial',?)").bind(uid,email,await passwordHash(pw),expires).run();
@@ -184,7 +201,10 @@ async function api(req,env,ctx){
   await audit(env,uid,"REGISTER",email);return json({user:{id:uid,email,role:"user",membership_status:"trial",membership_expires_at:expires}},201,secureCookie(token,604800));
  }
  if(path==="/api/auth/login"&&method==="POST"){
-  const b=await body(req),email=String(b.email||"").trim().toLowerCase(),pw=String(b.password||"");
+  if(!await checkRateLimit(env,req,"login",25,900))return json({error:"Too many login attempts from this network. Try again later."},429);
+  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:1,maximum:128});
+  if(!credentials.ok)return json({error:"Invalid email or password."},401);
+  const {email,password:pw}=credentials;
   const tries=await env.DB.prepare("SELECT COUNT(*) n FROM aster_login_attempts WHERE email=? AND attempted_at>datetime('now','-15 minutes')").bind(email).first();
   if((tries?.n||0)>=8)return json({error:"Too many attempts. Try again later."},429);
   const user=await env.DB.prepare("SELECT * FROM aster_users WHERE email=?").bind(email).first();
@@ -199,9 +219,10 @@ async function api(req,env,ctx){
  if(path==="/api/auth/me"&&method==="GET")return json({user:me});
  if(path==="/api/admin/bootstrap"&&method==="POST"){
   if(!env.ADMIN_BOOTSTRAP_KEY)return json({error:"Admin bootstrap is disabled until ADMIN_BOOTSTRAP_KEY is set."},503);
+  if(!await checkRateLimit(env,req,"admin-bootstrap",5,3600))return json({error:"Too many bootstrap attempts. Try again later."},429);
   const b=await body(req);if(b.key!==env.ADMIN_BOOTSTRAP_KEY)return json({error:"Invalid bootstrap key."},403);
   const admins=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE role='admin'").first();if(admins?.n)return json({error:"An administrator already exists."},409);
-  const email=String(b.email||"").trim().toLowerCase(),pw=String(b.password||"");if(!email||pw.length<12)return json({error:"Valid email and 12+ character password required."},400);
+  const credentials=validateCredentials(b.email,b.password,{minimum:12,maximum:128});if(!credentials.ok)return json({error:credentials.reason},400);const {email,password:pw}=credentials;
   const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,role,membership_status) VALUES(?,?,?,'admin','lifetime')").bind(uid,email,await passwordHash(pw)).run();
   await audit(env,uid,"ADMIN_BOOTSTRAP",email);return json({ok:true,message:"Admin created. Sign in normally."},201);
  }
@@ -238,8 +259,8 @@ async function api(req,env,ctx){
  }
  if(path==="/api/push/subscribe"&&method==="POST"){
   const b=await body(req),sub=b.subscription||{},endpoint=String(sub.endpoint||"");
-  let parsed;try{parsed=new URL(endpoint)}catch{return json({error:"Invalid push endpoint."},400)}
-  const allowed=parsed.protocol==="https:"&&(["fcm.googleapis.com","updates.push.services.mozilla.com","push.services.mozilla.com","web.push.apple.com","notify.windows.com"].some(host=>parsed.hostname===host||parsed.hostname.endsWith("."+host)));
+  if(!await checkRateLimit(env,req,"push-subscribe",10,3600))return json({error:"Too many push subscription changes. Try again later."},429);
+  const allowed=validatePushEndpoint(endpoint);
   const p256dh=String(sub.keys?.p256dh||""),auth=String(sub.keys?.auth||"");
   if(!allowed||endpoint.length>2048||p256dh.length<80||p256dh.length>100||auth.length<20||auth.length>32)return json({error:"Invalid or unsupported push subscription."},400);
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return json({error:"Push notifications are not configured on the server."},503);
@@ -247,6 +268,7 @@ async function api(req,env,ctx){
   return json({ok:true,enabled:true});
  }
  if(path==="/api/push/test"&&method==="POST"){
+  if(!await checkRateLimit(env,req,"push-test",5,600))return json({error:"Too many test notifications. Try again later."},429);
   const result=await sendPushToUser(env,me.id,"ASTER SIGNAL · Test notification","Push notifications are connected successfully.","aster-test-"+me.id,"TEST");
   if(result.skipped)return json({error:result.reason},503);
   if(!result.sent)return json({error:"No push notification was delivered.",delivery:result},502);
@@ -317,6 +339,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/admin/delivery/settings"&&method==="POST"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
+  if(!await checkRateLimit(env,req,"admin-push-setting",20,900))return json({error:"Too many setting changes. Try again later."},429);
   const b=await body(req);if(typeof b.pushEnabled!=="boolean")return json({error:"pushEnabled must be true or false."},400);
   await env.DB.prepare("INSERT INTO aster_settings(setting_key,setting_value,updated_at) VALUES('push_enabled',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at").bind(b.pushEnabled?"1":"0",now()).run();
   await audit(env,me.id,"GLOBAL_PUSH_SETTING_CHANGED",b.pushEnabled?"enabled":"disabled");
@@ -345,6 +368,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/admin/signals"&&method==="POST"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
+  if(!await checkRateLimit(env,req,"admin-publish-signal",20,3600))return json({error:"Too many manual signal publications. Try again later."},429);
   const b=await body(req),symbol=String(b.symbol||"");if(!SYMBOLS.includes(symbol)||!["BUY","SELL"].includes(b.direction))return json({error:"Invalid symbol or direction."},400);
   const nums=["entry","stop_loss","tp1","tp2","tp3"].map(k=>Number(b[k]));if(nums.some(x=>!Number.isFinite(x)||x<=0))return json({error:"All prices must be positive numbers."},400);
   const [entry,sl,t1,t2,t3]=nums;if((b.direction==="BUY"&&!(sl<entry&&entry<t1&&t1<t2&&t2<t3))||(b.direction==="SELL"&&!(sl>entry&&entry>t1&&t1>t2&&t2>t3)))return json({error:"Price levels are inconsistent with direction."},400);
@@ -363,13 +387,15 @@ export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url);
   if(url.pathname.startsWith("/api/")){
-   if(!env.DB)return json({error:"Database binding unavailable."},503);
+   if(!env.DB)return withSecurityHeaders(json({error:"Database binding unavailable."},503));
    if(!["GET","HEAD","OPTIONS"].includes(req.method)){
-    const origin=req.headers.get("origin");if(origin&&origin!==url.origin)return json({error:"Cross-origin request blocked."},403);
+    if(!isSameOriginMutation(req.headers.get("origin"),url.origin,req.headers.get("sec-fetch-site")))return withSecurityHeaders(json({error:"Cross-origin request blocked."},403));
+    const contentType=req.headers.get("content-type")||"";
+    if(!contentType.toLowerCase().startsWith("application/json"))return withSecurityHeaders(json({error:"Content-Type must be application/json."},415));
    }
-   try{return await api(req,env,ctx)}catch(e){console.error("API error",e);return json({error:e.message||"Internal server error."},500)}
+   try{return withSecurityHeaders(await api(req,env,ctx))}catch(e){console.error("API error",e);return withSecurityHeaders(json({error:e.message||"Internal server error."},e.status||500))}
   }
-  return env.ASSETS.fetch(req);
+  return withSecurityHeaders(await env.ASSETS.fetch(req));
  },
  async scheduled(event,env,ctx){
   if(!env.DB||!env.MARKET_DATA_API_KEY){console.log("Scanner skipped: database or market provider not configured.");return}

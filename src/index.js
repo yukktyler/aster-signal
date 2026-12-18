@@ -1,3 +1,4 @@
+import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
@@ -37,16 +38,16 @@ async function currentUser(req,env){
 }
 const requireDb=env=>{if(!env.DB)throw new Error("Database binding is unavailable");};
 const isAdmin=u=>u&&u.role==="admin";
-async function marketSnapshot(env,symbol){
+async function marketSnapshot(env,symbol,interval="15min",outputsize=240){
  if(!env.MARKET_DATA_API_KEY)throw new Error("Market data provider is not configured");
  const provider=MARKET_SYMBOLS[symbol];if(!provider)throw new Error("Unsupported symbol");
  const url=new URL("https://api.twelvedata.com/time_series");
- url.searchParams.set("symbol",provider);url.searchParams.set("interval","15min");url.searchParams.set("outputsize","240");url.searchParams.set("timezone","UTC");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
+ url.searchParams.set("symbol",provider);url.searchParams.set("interval",interval);url.searchParams.set("outputsize",String(outputsize));url.searchParams.set("timezone","UTC");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
  const res=await fetch(url,{signal:AbortSignal.timeout(12000)});const data=await res.json();
- if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<210)throw new Error(data.message||"Insufficient market candles");
+ if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<(interval==="15min"?210:55))throw new Error(data.message||"Insufficient market candles");
  const candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)}));
  if(candles.some(c=>![c.open,c.high,c.low,c.close].every(Number.isFinite)))throw new Error("Invalid candle values");
- const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>50*60*1000||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");
+ const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>(interval==="15min"?50*60*1000:interval==="1h"?3*60*60*1000:12*60*60*1000)||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");
  return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now()};
 }
 async function aiReview(env,symbol,analysis){
@@ -60,6 +61,14 @@ async function saveSnapshot(env,s){
  await env.DB.prepare("INSERT INTO aster_market_cache(symbol,price,change_pct,source,fetched_at,candles_json) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET price=excluded.price,change_pct=excluded.change_pct,source=excluded.source,fetched_at=excluded.fetched_at,candles_json=excluded.candles_json")
  .bind(s.symbol,s.price,s.changePct,s.source,s.fetchedAt,JSON.stringify(s.candles)).run();
 }
+async function saveFrame(env,snapshot,interval){
+ await env.DB.prepare("INSERT INTO aster_market_frames(symbol,interval,candles_json,price,source,fetched_at) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,interval) DO UPDATE SET candles_json=excluded.candles_json,price=excluded.price,source=excluded.source,fetched_at=excluded.fetched_at")
+ .bind(snapshot.symbol,interval,JSON.stringify(snapshot.candles),snapshot.price,snapshot.source,snapshot.fetchedAt).run();
+}
+async function notifyUsers(env,type,title,message){
+ const users=await env.DB.prepare("SELECT id FROM aster_users WHERE status='active'").all();
+ for(const u of users.results||[])await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
+}
 async function runScan(env,source="manual"){
  const runId=id(),started=now();await env.DB.prepare("INSERT INTO aster_scan_runs(id,source,status,started_at) VALUES(?,?,?,?)").bind(runId,source,"RUNNING",started).run();
  const outcomes=[];
@@ -67,15 +76,22 @@ async function runScan(env,source="manual"){
   for(const symbol of SYMBOLS){
    try{
     const snap=await marketSnapshot(env,symbol);await saveSnapshot(env,snap);
-    const a=analyzeTradingSetup(snap);if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
+    const frames=await Promise.all([marketSnapshot(env,symbol,"1h",120),marketSnapshot(env,symbol,"4h",120)]);
+    const h1=frames[0],h4=frames[1];await Promise.all([saveFrame(env,h1,"1h"),saveFrame(env,h4,"4h")]);
+    const a=analyzeTradingSetup(snap);const h1Bias=trendBias(h1.candles),h4Bias=trendBias(h4.candles);
+    a.multiTimeframe={"15m":a.direction||"MIXED","1h":h1Bias,"4h":h4Bias};
+    a.diagnostics=[...(a.diagnostics||[]),{name:"1h trend confirmation",status:h1Bias===a.direction?"PASS":"WAIT"},{name:"4h trend confirmation",status:h4Bias===a.direction?"PASS":"WAIT"}];
+    if(a.valid&&h1Bias===a.direction&&h4Bias===a.direction){a.score=Math.min(100,a.score+15);a.reason+=" Higher-timeframe 1h and 4h trend alignment confirmed."}else if(a.valid){a.valid=false;a.reason+=" Rejected: 1h/4h trend confirmation is not aligned."}
+    if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
     const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND status IN ('ACTIVE','TP1 HIT','TP2 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
     if(dupe){outcomes.push({symbol,status:"SKIPPED_DUPLICATE"});continue}
     const review=await aiReview(env,symbol,a);if(!review.approved){outcomes.push({symbol,status:"REJECTED_BY_REVIEW",reason:review.reason});continue}
     const sid=id(),expiry=new Date(Date.now()+6*60*60*1000).toISOString();
     await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)")
-     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward}),a.entry,snap.price,expiry).run();
+     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward,multiTimeframe:a.multiTimeframe}),a.entry,snap.price,expiry).run();
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
-    outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score});
+    outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score,multiTimeframe:a.multiTimeframe});
+    await notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3);
     await sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`);
    }catch(e){outcomes.push({symbol,status:"ERROR",reason:e.message})}
   }
@@ -100,7 +116,7 @@ async function trackSignals(env){
    if(new Date(s.expires_at)<new Date()&&status!=="TP3 HIT"&&status!=="STOP LOSS"){status="EXPIRED";updates.push("EXPIRED")}
    await env.DB.prepare("UPDATE aster_signals SET status=?,last_price=?,tp1_hit_at=CASE WHEN ?='TP1_HIT' THEN ? ELSE tp1_hit_at END,tp2_hit_at=CASE WHEN ?='TP2_HIT' THEN ? ELSE tp2_hit_at END,tp3_hit_at=CASE WHEN ?='TP3 HIT' THEN ? ELSE tp3_hit_at END,closed_at=CASE WHEN ? IN ('TP3 HIT','STOP LOSS','EXPIRED') THEN ? ELSE closed_at END WHERE id=?")
    .bind(status,p,updates.includes("TP1_HIT")?"TP1_HIT":"",now(),updates.includes("TP2_HIT")?"TP2_HIT":"",now(),status==="TP3 HIT"?"TP3 HIT":"",now(),status,now(),s.id).run();
-   for(const ev of updates)await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),s.id,ev,p).run();
+   for(const ev of updates){await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),s.id,ev,p).run();await notifyUsers(env,ev,s.symbol+" · "+ev.replaceAll("_"," "),"Price "+p+" · Signal "+s.id)}
   }catch(e){console.log("Tracker error",s.id,e.message)}
  }
 }
@@ -157,7 +173,17 @@ async function api(req,env,ctx){
  if(path==="/api/analysis"&&method==="GET"){
   const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
   const row=await env.DB.prepare("SELECT symbol,price,source,fetched_at,candles_json FROM aster_market_cache WHERE symbol=?").bind(symbol).first();if(!row)return json({symbol,available:false,error:"No cached market data yet."},404);
-  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}return json({symbol,available:true,price:row.price,source:row.source,fetchedAt:row.fetched_at,...analyzeTradingSetup({symbol,candles})});
+  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}const frames=await env.DB.prepare("SELECT interval,price,fetched_at,candles_json FROM aster_market_frames WHERE symbol=?").bind(symbol).all();const mtf={};for(const f of frames.results||[]){let cs=[];try{cs=JSON.parse(f.candles_json||"[]")}catch{}mtf[f.interval]=trendBias(cs)}return json({symbol,available:true,price:row.price,source:row.source,fetchedAt:row.fetched_at,multiTimeframe:{"15m":trendBias(candles),...mtf},...analyzeTradingSetup({symbol,candles})});
+ }
+ if(path==="/api/backtest"&&method==="GET"){
+  if(!me)return json({error:"Sign in to run a backtest."},401);const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
+  const row=await env.DB.prepare("SELECT candles_json,fetched_at FROM aster_market_cache WHERE symbol=?").bind(symbol).first();if(!row)return json({error:"No cached 15m history is available."},404);let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}if(candles.length<212)return json({error:"At least 212 historical candles are required.",availableCandles:candles.length},422);return json({symbol,source:"Cached 15m candles",fetchedAt:row.fetched_at,...runHistoricalBacktest(candles,analyzeTradingSetup)});
+ }
+ if(path==="/api/notifications"&&method==="GET"){
+  if(!me)return json({error:"Authentication required."},401);const r=await env.DB.prepare("SELECT id,type,title,message,created_at,read_at FROM aster_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(me.id).all();return json({notifications:r.results||[],unread:(r.results||[]).filter(x=>!x.read_at).length});
+ }
+ if(path==="/api/notifications/read"&&method==="POST"){
+  if(!me)return json({error:"Authentication required."},401);const b=await body(req);if(b.all){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(now(),me.id).run()}else if(b.id){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE id=? AND user_id=?").bind(now(),b.id,me.id).run()}else return json({error:"Notification id or all=true is required."},400);return json({ok:true});
  }
  if(path==="/api/signals"&&method==="GET"){
   const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
@@ -165,6 +191,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/scan"&&method==="POST"){
   if(!me)return json({error:"Sign in to scan."},401);
+  if(me.membership_status==="suspended"||me.membership_status==="expired"||(me.membership_expires_at&&Date.parse(me.membership_expires_at)<Date.now()))return json({error:"Your trial or membership has expired. Contact an administrator to restore access."},403);
   if(!env.MARKET_DATA_API_KEY)return json({error:"Market data provider is not configured. Scanner remains safely disabled."},503);
   const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
   if(recent)return json({error:"A scan ran recently. Please wait a few minutes."},429);
@@ -182,8 +209,9 @@ async function api(req,env,ctx){
   return json({runs:runs.results||[]});
  }
  if(path==="/api/performance"&&method==="GET"){
-  const r=await env.DB.prepare("SELECT COUNT(*) total,SUM(status='TP1 HIT' OR status='TP2 HIT' OR status='TP3 HIT') tp1,SUM(status='TP2 HIT' OR status='TP3 HIT') tp2,SUM(status='TP3 HIT') tp3,SUM(status='STOP LOSS') stop_loss FROM aster_signals WHERE status IN ('TP1 HIT','TP2 HIT','TP3 HIT','STOP LOSS')").first();
-  return json(r||{total:0,tp1:0,tp2:0,tp3:0,stop_loss:0});
+  const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,last_price,status FROM aster_signals WHERE status IN ('TP3 HIT','STOP LOSS','EXPIRED')").all();const items=[];
+  for(const s of rows.results||[]){const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();const types=(ev.results||[]).map(x=>x.event_type);let r=0;if(types.includes("TP3_HIT"))r=2.25;else if(types.includes("STOP_LOSS"))r=types.includes("TP2_HIT")?.25:types.includes("TP1_HIT")?-.5:-1;else if(types.includes("EXPIRED"))r=s.direction==="BUY"?(s.last_price-s.entry)/Math.abs(s.entry-s.stop_loss):(s.entry-s.last_price)/Math.abs(s.entry-s.stop_loss);items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3)})}
+  const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);return json({total,wins,losses,win_rate:total?+(wins/total*100).toFixed(1):0,total_r:+totalR.toFixed(2),average_r:total?+(totalR/total).toFixed(3):0,tp3:items.filter(x=>x.status==="TP3 HIT").length,stop_loss:items.filter(x=>x.status==="STOP LOSS").length,closed:items});
  }
  if(path==="/api/admin/users"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
@@ -194,6 +222,7 @@ async function api(req,env,ctx){
   const b=await body(req);if(!b.id)return json({error:"User id required."},400);
   const sets=[],vals=[];for(const k of ["role","status","membership_status","membership_expires_at"]){if(b[k]!==undefined){sets.push(k+"=?");vals.push(b[k])}}
   if(!sets.length)return json({error:"No changes provided."},400);
+  if(b.id===me.id&&(b.role==="user"||b.status==="suspended"))return json({error:"You cannot remove administrator access or suspend your own account."},400);
   if(b.role!==undefined&&!["user","admin"].includes(b.role))return json({error:"Invalid role."},400);
   if(b.status!==undefined&&!["active","suspended"].includes(b.status))return json({error:"Invalid account status."},400);
   if(b.membership_status!==undefined&&!["trial","active","expired","lifetime","suspended"].includes(b.membership_status))return json({error:"Invalid membership status."},400);

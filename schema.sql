@@ -78,3 +78,11 @@ CREATE TABLE IF NOT EXISTS aster_delivery_logs (
 CREATE INDEX IF NOT EXISTS idx_aster_delivery_created ON aster_delivery_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_aster_delivery_channel_status ON aster_delivery_logs(channel,status,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_aster_delivery_user ON aster_delivery_logs(user_id,created_at DESC);
+
+-- ASTER SIGNAL Package 10: hashed API rate-limit counters. Additive only.
+CREATE TABLE IF NOT EXISTS aster_rate_limits (
+ key_hash TEXT NOT NULL, route TEXT NOT NULL, window_started_at INTEGER NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+ PRIMARY KEY(key_hash,route)
+);
+CREATE INDEX IF NOT EXISTS idx_aster_rate_limits_updated ON aster_rate_limits(updated_at);

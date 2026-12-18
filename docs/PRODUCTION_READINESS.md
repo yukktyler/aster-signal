@@ -49,7 +49,25 @@ npx wrangler deploy
 - [ ] Telegram and Web Push are tested only after their secrets are configured.
 - [ ] iPhone test: add the PWA to Home Screen, open the installed app, grant permission, then send a test push.
 
-## 4. Trading safety checks
+## 4. Automated read-only smoke tests
+
+After deploying the Worker, run the HTTP smoke test against its HTTPS Worker URL:
+
+```bash
+node scripts/smoke-test.mjs https://YOUR-WORKER-URL
+```
+
+It checks Worker health and D1 connectivity, public market API response, anonymous access protection, static PWA assets, and baseline security headers. It does not create accounts, change settings, publish signals, or send notifications.
+
+Run read-only D1 diagnostics after all migrations:
+
+```bash
+npx wrangler d1 execute aster-signal-production-db --remote --file=./scripts/production-check.sql
+```
+
+Review the required table list, aggregate counts, signal lifecycle totals, 24-hour delivery totals, and foreign-key check output. Do not paste credentials, session cookies, or subscription endpoints into logs or support messages.
+
+## 5. Trading safety checks
 
 - [ ] Verify fresh candles from the market provider for XAUUSD, BTCUSD, and NAS100 independently.
 - [ ] Confirm provider timestamps, symbol mapping, candle continuity, and higher-timeframe confirmations.
@@ -58,6 +76,6 @@ npx wrangler deploy
 - [ ] Review API credit usage and Cloudflare Worker execution duration with multiple users.
 - [ ] Do not treat a historical backtest as proof of profitability; fees, slippage, spread, and execution differences must be considered.
 
-## 5. Rollback
+## 6. Rollback
 
 If smoke tests fail, roll back the Worker deployment to the previous known-good version. Do not drop or truncate D1 tables. The Package 10 migration can remain in place because it only adds the rate-limit table and index; preserve existing data during any remediation.

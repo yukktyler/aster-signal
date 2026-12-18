@@ -255,7 +255,13 @@ async function api(req,env,ctx){
   const nums=["entry","stop_loss","tp1","tp2","tp3"].map(k=>Number(b[k]));if(nums.some(x=>!Number.isFinite(x)||x<=0))return json({error:"All prices must be positive numbers."},400);
   const [entry,sl,t1,t2,t3]=nums;if((b.direction==="BUY"&&!(sl<entry&&entry<t1&&t1<t2&&t2<t3))||(b.direction==="SELL"&&!(sl>entry&&entry>t1&&t1>t2&&t2>t3)))return json({error:"Price levels are inconsistent with direction."},400);
   const sid=id();await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)").bind(sid,symbol,b.direction,String(b.timeframe||"15m"),entry,sl,t1,t2,t3,String(b.grade||"MANUAL"),Math.min(100,Math.max(0,Number(b.confidence)||0)),String(b.rationale||"Admin published").slice(0,1200),"{}",entry,entry,new Date(Date.now()+6*3600000).toISOString()).run();
-  await audit(env,me.id,"SIGNAL_CREATED",sid);return json({ok:true,id:sid},201);
+  await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",entry).run();
+  const delivery=await Promise.allSettled([
+   notifyUsers(env,"NEW_SIGNAL","New "+b.direction+" setup - "+symbol,"Entry "+entry+" / SL "+sl+" / TP1 "+t1+" / TP2 "+t2+" / TP3 "+t3),
+   sendTelegram(env,"ASTER SIGNAL - "+symbol+" "+b.direction+"\nEntry: "+entry+"\nSL: "+sl+"\nTP1: "+t1+"\nTP2: "+t2+"\nTP3: "+t3+"\nGrade: MANUAL")
+  ]);
+  await audit(env,me.id,"SIGNAL_CREATED",sid);
+  return json({ok:true,id:sid,notificationDelivery:delivery.every(x=>x.status==="fulfilled")?"OK":"PARTIAL"},201);
  }
  return json({error:"Not found."},404);
 }

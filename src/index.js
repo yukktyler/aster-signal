@@ -113,6 +113,9 @@ async function handleApi(request, env) {
     if (!validEmail(email) || !validUsername(username) || !validPassword(password))
       return json({ error: "Use a valid email, username (3–32 characters), and password (10–128 characters)." }, 400);
     const ownerExists = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+    if (!ownerExists) return json({ error: "Registration is not available yet." }, 403);
+    const registrationSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='registration_enabled'").first();
+    if (registrationSetting?.value !== "1") return json({ error: "New account registration is currently closed." }, 403);
     const trialSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='registration_trial_days'").first();
     const trialDays = Math.max(1, Math.min(90, Number(trialSetting?.value || 7)));
     const salt = randomHex(16);
@@ -174,10 +177,16 @@ async function handleApi(request, env) {
     return json({ users, signals, settings: settings.results || [], scanner_enabled: false });
   }
   if (path === "/api/owner/settings" && method === "PATCH") {
-    const allowed = new Set(["registration_trial_days", "min_confidence", "scan_interval_seconds"]);
+    const allowed = new Set(["registration_trial_days", "min_confidence", "scan_interval_seconds", "registration_enabled"]);
     const entries = Object.entries(body.settings || {});
-    if (!entries.length || entries.some(([k, v]) => !allowed.has(k) || !/^\d+$/.test(String(v)))) return json({ error: "Invalid settings." }, 400);
+    if (!entries.length || entries.some(([k, v]) => !allowed.has(k) ||
+      (k === "registration_enabled" ? typeof v !== "boolean" : !/^\\d+$/.test(String(v)))))
+      return json({ error: "Invalid settings." }, 400);
     for (const [key, value] of entries) {
+      if (key === "registration_enabled") {
+        await env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(key, value ? "1" : "0", now).run();
+        continue;
+      }
       const n = Number(value);
       if ((key === "registration_trial_days" && (n < 1 || n > 90)) ||
           (key === "min_confidence" && (n < 50 || n > 100)) ||

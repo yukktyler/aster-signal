@@ -314,6 +314,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/scan"&&method==="POST"){
   if(!me)return json({error:"Sign in to scan."},401);
+  if(!await checkRateLimit(env,req,"manual-scan",5,3600))return json({error:"Scan limit reached for this network. Try again later."},429);
   if(membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
   if(!env.MARKET_DATA_API_KEY)return json({error:"Market data provider is not configured. Scanner remains safely disabled."},503);
   const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
@@ -360,6 +361,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/admin/users"&&method==="PATCH"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
+  if(!await checkRateLimit(env,req,"admin-user-update",30,3600))return json({error:"Too many account changes. Try again later."},429);
   const b=await body(req);if(!b.id)return json({error:"User id required."},400);
   const sets=[],vals=[];for(const k of ["role","status","membership_status","membership_expires_at"]){if(b[k]!==undefined){sets.push(k+"=?");vals.push(b[k])}}
   if(!sets.length)return json({error:"No changes provided."},400);
@@ -408,6 +410,19 @@ export default {
  },
  async scheduled(event,env,ctx){
   if(!env.DB||!env.MARKET_DATA_API_KEY){console.log("Scanner skipped: database or market provider not configured.");return}
-  ctx.waitUntil((async()=>{try{await trackSignals(env);const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-12 minutes') LIMIT 1").first();if(!recent)await runScan(env,"cron")}catch(e){console.error("Scheduled scanner failed",e)}})());
+  ctx.waitUntil((async()=>{
+   try{
+    await trackSignals(env);
+    const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-12 minutes') LIMIT 1").first();
+    if(!recent)await runScan(env,"cron");
+    if(new Date().getUTCMinutes()===0){
+     await Promise.all([
+      env.DB.prepare("DELETE FROM aster_rate_limits WHERE julianday(updated_at)<julianday('now','-7 days')").run(),
+      env.DB.prepare("DELETE FROM aster_login_attempts WHERE julianday(attempted_at)<julianday('now','-2 days')").run(),
+      env.DB.prepare("DELETE FROM aster_sessions WHERE expires_at<=?").bind(now()).run()
+     ]);
+    }
+   }catch(e){console.error("Scheduled scanner or maintenance failed",e)}
+  })());
  }
 };

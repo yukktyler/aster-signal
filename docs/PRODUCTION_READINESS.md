@@ -58,7 +58,7 @@ After migrations and required secrets are configured:
 npx wrangler deploy
 ```
 
-Create the first admin with `POST /api/admin/bootstrap` using a unique email and a strong password of at least 12 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
+Create the first admin with `POST /api/admin/bootstrap` using a unique email and a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
 
 ## 5. Smoke test and D1 diagnostics
 

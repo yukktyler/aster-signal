@@ -24,9 +24,19 @@ jobs:
           import sqlite3
           db=sqlite3.connect(":memory:")
           db.execute("PRAGMA foreign_keys=ON")
-          db.execute("CREATE TABLE aster_users (id TEXT PRIMARY KEY)")
-          db.execute("INSERT INTO aster_users(id) VALUES ('preserve-me')")
+          # Mirror the audited legacy database schema; preserve all legacy tables.
+          db.executescript("""
+          CREATE TABLE users (id INTEGER PRIMARY KEY,email TEXT NOT NULL,username TEXT NOT NULL,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',status TEXT NOT NULL DEFAULT 'active',membership_plan TEXT NOT NULL DEFAULT 'trial',trial_started_at INTEGER,membership_expires_at INTEGER,telegram_chat_id TEXT,telegram_enabled INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,last_login_at INTEGER);
+          CREATE TABLE sessions (token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL,ip_hash TEXT);
+          CREATE TABLE signals (id INTEGER PRIMARY KEY,symbol TEXT NOT NULL,direction TEXT NOT NULL,style TEXT NOT NULL,timeframe TEXT NOT NULL,entry_min REAL NOT NULL,entry_max REAL NOT NULL,stop_loss REAL NOT NULL,take_profit_1 REAL NOT NULL,take_profit_2 REAL,take_profit_3 REAL,confidence REAL NOT NULL,risk_reward REAL,rationale TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',outcome TEXT,source TEXT NOT NULL DEFAULT 'hybrid',created_at INTEGER NOT NULL,closed_at INTEGER,dedupe_key TEXT NOT NULL);
+          CREATE TABLE notifications (id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,signal_id INTEGER,channel TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL);
+          CREATE TABLE scan_runs (id INTEGER PRIMARY KEY,symbol TEXT NOT NULL,timeframe TEXT NOT NULL,status TEXT NOT NULL,confidence REAL,signal_id INTEGER,reason TEXT,started_at INTEGER NOT NULL,finished_at INTEGER);
+          CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER);
+          INSERT INTO settings(key,value,updated_at) VALUES ('scanner_enabled','1',1735689600);
+          """)
+          db.executescript("INSERT INTO users(email,username,password_hash,password_salt,created_at,updated_at) VALUES('legacy@example.test','legacy','hash','salt',1735689600,1735689600)")
           migrations=[
+            "migrations/0001_core_legacy_bridge.sql",
             "migrations/0002_packages_4_5_6.sql",
             "migrations/0003_web_push.sql",
             "migrations/0004_delivery_monitor.sql",
@@ -38,11 +48,13 @@ jobs:
             assert "DROP TABLE" not in upper and "TRUNCATE" not in upper, path
             db.executescript(sql)
             db.executescript(sql)
-          assert db.execute("SELECT id FROM aster_users").fetchone()[0]=="preserve-me"
-          expected={"aster_market_frames","aster_notifications","aster_push_subscriptions","aster_notification_preferences","aster_delivery_logs","aster_rate_limits"}
+          assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0]==1
+          assert db.execute("SELECT value FROM settings WHERE key='scanner_enabled'").fetchone()[0]=="1"
+          assert db.execute("SELECT setting_value FROM aster_settings WHERE setting_key='scanner_enabled'").fetchone()[0]=="1"
+          expected={"aster_users","aster_sessions","aster_signals","aster_signal_events","aster_market_cache","aster_scan_runs","aster_settings","aster_audit","aster_login_attempts","aster_market_frames","aster_notifications","aster_push_subscriptions","aster_notification_preferences","aster_delivery_logs","aster_rate_limits"}
           actual={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           assert expected.issubset(actual), expected-actual
-          print("Migrations are additive, idempotent, and preserve existing user rows.")
+          print("Core + package migrations are additive/idempotent, preserve legacy rows, and import settings.")
           PY
       - name: Check inline browser JavaScript syntax
         run: |

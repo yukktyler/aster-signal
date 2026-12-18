@@ -39,17 +39,23 @@ async function checkRateLimit(env,req,route,limit,windowSeconds){
 }
 const withSecurityHeaders=response=>new Response(response.body,{status:response.status,statusText:response.statusText,headers:securityHeaders(response.headers)});
 const audit = (env,actor,action,details="") => env.DB.prepare("INSERT INTO aster_audit(id,actor_id,action,details) VALUES(?,?,?,?)").bind(id(),actor,action,String(details).slice(0,1000)).run();
+// Cloudflare Workers WebCrypto currently caps PBKDF2 at 100,000 iterations.
+const PBKDF2_ITERATIONS = 100000;
 async function passwordHash(password){
  const salt=crypto.getRandomValues(new Uint8Array(16));
  const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
- const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},key,256);
- return "pbkdf2$310000$"+b64(salt)+"$"+b64(bits);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:PBKDF2_ITERATIONS,hash:"SHA-256"},key,256);
+ return "pbkdf2$"+PBKDF2_ITERATIONS+"$"+b64(salt)+"$"+b64(bits);
 }
 async function verifyPassword(password,stored){
- try{const [kind,it,salt,hash]=stored.split("$");if(kind!=="pbkdf2"||Number(it)!==310000)return false;
- const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
- const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:unb64(salt),iterations:Number(it),hash:"SHA-256"},key,256);
- const a=new Uint8Array(bits),b=unb64(hash);return a.length===b.length&&a.every((v,i)=>v===b[i]);
+ try{
+  const [kind,it,salt,hash]=String(stored||"").split("$");
+  const iterations=Number(it);
+  if(kind!=="pbkdf2"||iterations!==100000||!salt||!hash)return false;
+  const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:unb64(salt),iterations,hash:"SHA-256"},key,256);
+  const a=new Uint8Array(bits),b=unb64(hash);
+  return a.length===b.length&&a.every((v,i)=>v===b[i]);
  }catch{return false}
 }
 async function currentUser(req,env){

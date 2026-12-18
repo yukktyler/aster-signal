@@ -13,7 +13,7 @@ This runbook is the required staging gate for Package 10. A green GitHub Actions
   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (optional)
   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (optional)
   - `OPENAI_API_KEY` (optional)
-- [ ] Confirm the market-data account supports the symbols and timeframes used by the scanner.
+- [ ] Confirm the market-data account supports the symbols and timeframes used by the scanner.\n- [ ] If data is displayed to ASTER customers, confirm a commercial-use market-data license; personal/internal-use plans are not sufficient.\n- [ ] Do not enable streaming until the provider account supports the required business WebSocket access and all three symbols are confirmed.
 
 ## 2. Existing D1 database migration
 

@@ -4,7 +4,8 @@ import { sendWebPush } from "./push.mjs";
 import { notificationAllowed } from "./notification-rules.mjs";
 import { validateCredentials, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
-const VERSION = "1.0.0";
+import { validateCandles, classifyFreshness } from "./market-quality.mjs";
+const VERSION = "1.1.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
 const MARKET_SYMBOLS = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NAS100: "NDX" };
 const json = (data, status=200, headers={}) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers}});
@@ -75,9 +76,12 @@ async function marketSnapshot(env,symbol,interval="15min",outputsize=240){
  const res=await fetch(url,{signal:AbortSignal.timeout(12000)});const data=await res.json();
  if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<(interval==="15min"?210:55))throw new Error(data.message||"Insufficient market candles");
  const candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)}));
- if(candles.some(c=>![c.open,c.high,c.low,c.close].every(Number.isFinite)))throw new Error("Invalid candle values");
- const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>(interval==="15min"?50*60*1000:interval==="1h"?3*60*60*1000:12*60*60*1000)||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");
- return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now()};
+ const intervalMs=interval==="15min"?15*60*1000:interval==="1h"?60*60*1000:4*60*60*1000;
+ const maxAgeMs=interval==="15min"?50*60*1000:interval==="1h"?3*60*60*1000:12*60*60*1000;
+ const quality=validateCandles(candles,{intervalMs,maxAgeMs,minCount:interval==="15min"?210:55});
+ if(!quality.ok)throw new Error("Market data rejected: "+quality.reason+(quality.index!==undefined?" at candle "+quality.index:""));
+ const last=candles.at(-1),prev=candles.at(-2);
+ return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now(),quality};
 }
 async function aiReview(env,symbol,analysis){
  if(!env.OPENAI_API_KEY)return {approved:analysis.score>=70,reason:"Rule-based review; AI key not configured."};
@@ -240,14 +244,16 @@ async function api(req,env,ctx){
  if(me&&path!=="/api/auth/me"&&path!=="/api/auth/logout"&&membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
  if(path==="/api/markets"&&method==="GET"){
   const rows=await env.DB.prepare("SELECT symbol,price,change_pct,source,fetched_at FROM aster_market_cache ORDER BY symbol").all();
-  return json({markets:rows.results||[],providerConfigured:!!env.MARKET_DATA_API_KEY});
+  const markets=(rows.results||[]).map(row=>({...row,freshness:classifyFreshness(row.fetched_at)}));
+  return json({markets,providerConfigured:!!env.MARKET_DATA_API_KEY,serverTime:now(),refreshMode:"scheduled-cache"});
  }
  if(path==="/api/markets/candles"&&method==="GET"){
   const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
   const row=await env.DB.prepare("SELECT symbol,price,change_pct,source,fetched_at,candles_json FROM aster_market_cache WHERE symbol=?").bind(symbol).first();
   if(!row)return json({symbol,candles:[],error:"No cached market candles. Run a verified scan first."},404);
   let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}
-  return json({symbol,price:row.price,changePct:row.change_pct,source:row.source,fetchedAt:row.fetched_at,candles});
+  const freshness=classifyFreshness(row.fetched_at);
+  return json({symbol,price:row.price,changePct:row.change_pct,source:row.source,fetchedAt:row.fetched_at,freshness,stale:freshness==="STALE"||freshness==="UNKNOWN",latestCandleAt:candles.at(-1)?.time||null,candles});
  }
  if(path==="/api/analysis"&&method==="GET"){
   const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);

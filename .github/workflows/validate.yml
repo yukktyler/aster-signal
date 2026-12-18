@@ -55,8 +55,6 @@ jobs:
           assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0]==1
           assert db.execute("SELECT value FROM settings WHERE key='scanner_enabled'").fetchone()[0]=="1"
           assert db.execute("SELECT setting_value FROM aster_settings WHERE setting_key='scanner_enabled'").fetchone()[0]=="1"
-          db.execute("INSERT INTO aster_users(id,email,password_hash) VALUES('migration-check','migration-check@example.test','hash')")
-          db.executescript(open("migrations/0006_username_auth.sql",encoding="utf-8").read())
           assert db.execute("SELECT username FROM aster_users WHERE id='migration-check'").fetchone()[0].startswith("user_")
           expected={"aster_users","aster_sessions","aster_signals","aster_signal_events","aster_market_cache","aster_scan_runs","aster_settings","aster_audit","aster_login_attempts","aster_market_frames","aster_notifications","aster_push_subscriptions","aster_notification_preferences","aster_delivery_logs","aster_rate_limits"}
           actual={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}

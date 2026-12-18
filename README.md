@@ -53,7 +53,7 @@ After the database migrations and secrets are configured:
 npx wrangler deploy
 ```
 
-Create the first admin exactly once with `POST /api/admin/bootstrap` and JSON body `{ "key": "...", "email": "...", "password": "..." }`. Use a unique strong password of at least 12 characters. Remove `ADMIN_BOOTSTRAP_KEY` after the first admin has been created. Then sign in through the app.
+Create the first admin exactly once with `POST /api/admin/bootstrap` and JSON body `{ "key": "...", "email": "...", "password": "..." }`. Use a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` after the first admin has been created. Then sign in through the app.
 
 ## Verify the production release
 

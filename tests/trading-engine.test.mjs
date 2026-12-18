@@ -40,7 +40,7 @@ test("higher-timeframe trend bias requires enough candles and follows EMA direct
 test("historical backtest is deterministic and reports excluded execution costs", () => {
   const history = candles(240);
   const analyze = ({ candles: prefix }) => {
-    if (prefix.length < 211) return { valid: false };
+    if (prefix.length !== 211) return { valid: false };
     return {
       valid: true,
       direction: "BUY",

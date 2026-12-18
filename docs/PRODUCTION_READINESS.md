@@ -26,9 +26,10 @@ npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0006_username_auth.sql
 ```
 
-Migration 0001 creates the missing core `aster_*` tables and copies legacy key/value settings into `aster_settings`. Legacy tables remain unchanged. The current audit found no legacy user, session, signal, notification, or scan-run rows to convert. Do not run `schema.sql` on this existing database; it is intended for a fresh installation.
+Migration 0001 creates the missing core `aster_*` tables and copies legacy key/value settings into `aster_settings`. Legacy tables remain unchanged. Migration 0006 adds and backfills the username column and must be applied **exactly once** after confirming it is not already present; migrations 0001–0005 are safe to rerun. The current audit found no legacy user, session, signal, notification, or scan-run rows to convert. Do not run `schema.sql` on this existing database; it is intended for a fresh installation.
 
 ## 3. Configure Worker secrets
 
@@ -58,7 +59,7 @@ After migrations and required secrets are configured:
 npx wrangler deploy
 ```
 
-Create the first admin with `POST /api/admin/bootstrap` using a unique email and a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
+Create the first admin with `POST /api/admin/bootstrap` using a unique username (3–24 letters, numbers, or underscores), email, and a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
 
 ## 5. Smoke test and D1 diagnostics
 

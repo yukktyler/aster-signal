@@ -41,9 +41,9 @@ async function marketSnapshot(env,symbol){
  if(!env.MARKET_DATA_API_KEY)throw new Error("Market data provider is not configured");
  const provider=MARKET_SYMBOLS[symbol];if(!provider)throw new Error("Unsupported symbol");
  const url=new URL("https://api.twelvedata.com/time_series");
- url.searchParams.set("symbol",provider);url.searchParams.set("interval","15min");url.searchParams.set("outputsize","120");url.searchParams.set("timezone","UTC");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
+ url.searchParams.set("symbol",provider);url.searchParams.set("interval","15min");url.searchParams.set("outputsize","240");url.searchParams.set("timezone","UTC");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
  const res=await fetch(url,{signal:AbortSignal.timeout(12000)});const data=await res.json();
- if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<60)throw new Error(data.message||"Insufficient market candles");
+ if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<210)throw new Error(data.message||"Insufficient market candles");
  const candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)}));
  if(candles.some(c=>![c.open,c.high,c.low,c.close].every(Number.isFinite)))throw new Error("Invalid candle values");
  const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>50*60*1000||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");

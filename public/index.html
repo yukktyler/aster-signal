@@ -50,7 +50,90 @@ body.light .mobile{background:rgba(255,255,255,.96);border:1px solid #e0e8e0;box
 body.light .mobile button.active{background:#eaf5ed;color:#176b4d}
 @media(max-width:850px){.main{padding:18px 14px 100px}.mobile{background:rgba(255,255,255,.96);border:1px solid #e0e8e0;box-shadow:0 8px 30px rgba(22,60,53,.12);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}.mobile button.active{background:#eaf5ed;color:#176b4d}}
 @media(max-width:430px){.card{padding:16px;border-radius:15px}.value{font-size:25px}.welcome h2{font-size:27px}}
-</style><script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script></head><body>
+</style><script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<style id="aster-wise-complete">
+/* ASTER SIGNAL · WISE-inspired full interface system */
+:root{--wise-bg:#f5f7f5;--wise-surface:#fff;--wise-soft:#f0f4f0;--wise-line:#e3e9e3;--wise-ink:#163c35;--wise-muted:#6d7c75;--wise-green:#2b8065;--wise-lime:#9fe870;--wise-red:#d95e68;--wise-shadow:0 5px 22px rgba(21,55,45,.055);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+html,body{background:var(--wise-bg);color:var(--wise-ink)}
+body{background:var(--wise-bg)}
+.layout{grid-template-columns:252px minmax(0,1fr);background:var(--wise-bg)}
+.side{position:sticky;top:0;height:100vh;padding:30px 18px 20px;background:#fff;border-right:1px solid var(--wise-line);display:flex;gap:30px;box-shadow:none}
+.brand{padding:4px 12px;font-size:17px;letter-spacing:.1em}
+.brandmark{width:36px;height:36px}
+.brand small{font-size:9px;letter-spacing:.25em;margin-left:46px;margin-top:-7px}
+.nav{gap:5px}
+.nav button{display:flex;align-items:center;gap:13px;width:100%;min-height:46px;padding:11px 13px;border-radius:12px;color:var(--wise-muted);font-size:13px;font-weight:560}
+.nav button svg,.mobile button svg{width:19px;height:19px;flex:none}
+.nav button.active{background:#edf6ed;border:0;color:#176b4d;font-weight:700}
+.sidefoot{padding:14px 12px;border-top:1px solid var(--wise-line);font-size:10px;line-height:1.7}
+.main{max-width:1600px;padding:28px clamp(18px,3.5vw,54px) 48px}
+.top{min-height:54px;margin-bottom:30px;padding-bottom:20px;border-bottom:1px solid var(--wise-line)}
+.top h1{font-size:23px;font-weight:750;letter-spacing:-.04em;margin:5px 0}
+.top>div:last-child{display:flex;align-items:center;gap:8px}
+.kicker{font-size:10px;font-weight:750;letter-spacing:.13em;color:#2b8065}
+.control,.btn{min-height:40px;padding:10px 15px;border-radius:11px;background:#fff;border:1px solid #dfe7df;color:#163c35;font-size:12px;font-weight:620;box-shadow:none}
+.btn.primary{background:var(--wise-lime);border-color:var(--wise-lime);color:#163c35}
+.btn.primary:hover{background:#8fdc60;border-color:#8fdc60}
+.welcome{margin:6px 0 26px;align-items:center}
+.welcome h2{font-size:clamp(26px,3vw,36px);font-weight:760;letter-spacing:-.05em;color:#163c35;margin:4px 0 7px}
+.welcome p{font-size:13px;color:var(--wise-muted);line-height:1.55}
+.grid{gap:14px}
+.card{background:var(--wise-surface);border:1px solid var(--wise-line);border-radius:16px;padding:20px;box-shadow:var(--wise-shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+.card:before{display:none}
+.label{font-size:11px;font-weight:600;color:var(--wise-muted)}
+.value{font-size:30px;font-weight:760;color:var(--wise-ink);letter-spacing:-.045em}
+.hint,.section span{font-size:11px;color:var(--wise-muted)}
+.section{margin:28px 0 13px}
+.section h3{font-size:15px;font-weight:720;color:var(--wise-ink)}
+.two{gap:16px}
+.row{gap:12px;padding:13px 0;border-color:#edf1ed;font-size:12px}
+.tag{border:1px solid #e2ebe2;background:#f1f6f1;color:#416653;padding:6px 10px;border-radius:99px;font-size:10px;font-weight:650}
+.notice{background:#f0f7ed;border:1px solid #e1eddb;color:#52665a;border-radius:13px;padding:14px 16px;font-size:12px}
+.table{font-size:12px;min-width:620px}
+.table th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#718078;background:#f8faf8}
+.table th,.table td{padding:14px 12px;border-bottom:1px solid #edf1ed}
+.page.active{animation:wiseEnter .22s ease both}
+@keyframes wiseEnter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.auth{background:#f5f7f5;padding:24px}
+.authbox{background:#fff;border:1px solid var(--wise-line);border-radius:22px;padding:32px;box-shadow:0 16px 50px rgba(21,55,45,.09);backdrop-filter:none}
+.authbox h1{font-size:27px;color:var(--wise-ink);letter-spacing:-.04em}
+.authbox p{color:var(--wise-muted);line-height:1.6}
+.auth input,.field input,.field select{background:#f8faf8;color:var(--wise-ink);border:1px solid #dfe7df;border-radius:11px;padding:13px}
+.auth input:focus,.field input:focus,.field select:focus,.control:focus{outline:2px solid rgba(43,128,101,.22);outline-offset:1px;border-color:#8ab49c}
+.mobile{display:none}
+body:not(.light){--wise-bg:#101a17;--wise-surface:#17231e;--wise-soft:#202e27;--wise-line:#2a3a31;--wise-ink:#edf5ef;--wise-muted:#a0b0a5;--wise-shadow:0 5px 22px rgba(0,0,0,.16);background:#101a17;color:#edf5ef}
+body:not(.light) .layout,body:not(.light) .main{background:#101a17}
+body:not(.light) .side,body:not(.light) .authbox{background:#17231e;border-color:#2a3a31}
+body:not(.light) .brand,body:not(.light) .top h1,body:not(.light) .welcome h2,body:not(.light) .section h3,body:not(.light) .value,body:not(.light) .authbox h1{color:#edf5ef}
+body:not(.light) .card{background:#17231e;border-color:#2a3a31;box-shadow:0 5px 22px rgba(0,0,0,.14)}
+body:not(.light) .nav button.active{background:#203b2d;color:#b8ed9a}
+body:not(.light) .nav button{color:#a0b0a5}
+body:not(.light) .control,body:not(.light) .btn{background:#202e27;border-color:#34483c;color:#edf5ef}
+body:not(.light) .btn.primary{background:#9fe870;border-color:#9fe870;color:#163c35}
+body:not(.light) .auth input,body:not(.light) .field input,body:not(.light) .field select{background:#101a17;color:#edf5ef;border-color:#34483c}
+body:not(.light) .tag{background:#20352a;border-color:#34483c;color:#c2e5c4}
+body:not(.light) .notice{background:#20352a;border-color:#34483c;color:#c2d6c8}
+body:not(.light) .table th{background:#202e27;color:#a0b0a5}
+body:not(.light) .table th,body:not(.light) .table td,body:not(.light) .row,body:not(.light) .top{border-color:#2a3a31}
+body:not(.light) .mobile{background:rgba(23,35,30,.97);border-color:#34483c}
+@media(max-width:850px){
+ .layout{grid-template-columns:1fr}
+ .side{display:none}
+ .main{padding:17px 14px 106px}
+ .top{margin-bottom:22px;padding-bottom:15px}
+ .top h1{font-size:21px}
+ .mobile{display:flex;position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:20;justify-content:flex-start;gap:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:8px 7px;background:rgba(255,255,255,.97);border:1px solid #e0e8e0;border-radius:17px;box-shadow:0 8px 28px rgba(22,60,53,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+ .mobile::-webkit-scrollbar{display:none}
+ .mobile button{display:flex;flex:0 0 65px;min-width:65px;min-height:53px;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:5px 3px;text-align:center;border-radius:11px;font-size:9px;line-height:1.15;color:#718078}
+ .mobile button svg{width:18px;height:18px}
+ .mobile button.active{background:#edf6ed;color:#176b4d;border:0}
+ .welcome{align-items:flex-start;flex-direction:column;gap:10px;margin-bottom:20px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .two{grid-template-columns:1fr}
+}
+@media(max-width:430px){.card{padding:16px;border-radius:14px}.value{font-size:26px}.welcome h2{font-size:27px}.authbox{padding:24px}.mobile{left:7px;right:7px}}
+@media(prefers-reduced-motion:reduce){.page.active{animation:none}}
+</style></head><body>
 <div id="auth" class="auth"><div class="authbox"><div class="brand"><img class="brandmark" src="/aster-mark.svg" alt=""> ASTER<small>S I G N A L</small></div><h1 id="authTitle">Welcome back</h1><p id="authDesc">Sign in to your trading workspace.</p><form id="authForm"><input id="email" type="email" placeholder="Email address" autocomplete="email" required><input id="password" type="password" placeholder="Password" required><button class="btn primary" id="authSubmit">Sign in</button><div class="error" id="authError"></div></form><p><span id="switchText">New to ASTER?</span> <button class="switch" id="switchMode">Create account</button></p><div class="notice">New accounts start with a 7-day trial.</div><details class="notice" style="margin-top:14px;text-align:left"><summary style="cursor:pointer;font-weight:700">First administrator setup</summary><p class="muted">For the account owner only. Works only before the first administrator exists.</p><form id="bootstrapForm"><input id="bootstrapKey" type="password" placeholder="Owner setup key" autocomplete="off" required><input id="bootstrapEmail" type="email" placeholder="Administrator email" autocomplete="email" required><input id="bootstrapPassword" type="password" placeholder="Password · 8+ characters" minlength="8" autocomplete="new-password" required><button class="btn" id="bootstrapSubmit" type="submit">Create first administrator</button><div class="error" id="bootstrapError"></div></form></details></div></div>
 <div id="app" class="layout hide"><aside class="side"><div class="brand"><img class="brandmark" src="/aster-mark.svg" alt=""> ASTER<small>S I G N A L</small></div><nav class="nav" id="nav"></nav><div class="sidefoot">ASTER SIGNAL · v1.1.1</div></aside><main class="main"><header class="top"><div><div class="kicker">TRADING INTELLIGENCE</div><h1 id="title">Dashboard</h1></div><div><select class="control" id="lang"><option value="en">EN</option><option value="km">ខ្មែរ</option><option value="zh">中文</option></select> <button class="control" id="theme">◐</button> <button class="control" id="logout">Logout</button></div></header>
 <section id="dashboard" class="page active"><div class="welcome"><div><div class="kicker">WELCOME TO ASTER</div><h2>Clarity before every trade.</h2><p>Verified setups only. No invented prices or performance.</p></div><span class="tag" id="sys">Checking system</span></div><div class="grid"><div class="card"><div class="label">Active Signals</div><div class="value" id="activeCount">—</div></div><div class="card"><div class="label">Today's Setups</div><div class="value" id="todayCount">—</div></div><div class="card"><div class="label">TP3 Hit Rate</div><div class="value" id="tp3rate">—</div></div><div class="card"><div class="label">Scanner</div><div class="value" id="scanner" style="font-size:18px">OFF</div></div></div><div class="section"><h3>Market overview</h3><span id="marketStatus">No live feed</span></div><div class="card" id="marketRows"><div class="empty"><b>Market feed not connected</b>Set MARKET_DATA_API_KEY to load live prices.</div></div><div class="two"><div><div class="section"><h3>Recent signals</h3><span>Entry · SL · TP1–TP3</span></div><div class="card" id="recent"><div class="empty">No verified signals yet.</div></div></div><div><div class="section"><h3>System health</h3><span id="healthTime">—</span></div><div class="card" id="healthRows"></div></div></div></section>
@@ -69,7 +152,9 @@ body.light .mobile button.active{background:#eaf5ed;color:#176b4d}
 <script>
 const names={dashboard:["Dashboard","ផ្ទាំងគ្រប់គ្រង","仪表板"],markets:["Live Markets","ទីផ្សារផ្ទាល់","实时市场"],signals:["Active Signals","សញ្ញាជួញដូរ","交易信号"],history:["Signal History","ប្រវត្តិសញ្ញា","信号历史"],analysis:["Market Analysis","វិភាគទីផ្សារ","市场分析"],charts:["Live Charts","ក្រាហ្វផ្ទាល់","实时图表"],performance:["Performance","លទ្ធផល","绩效"],notifications:["Notifications","ការជូនដំណឹង","通知"],membership:["Membership","សមាជិកភាព","会员"],profile:["Profile","ប្រវត្តិរូប","个人资料"],settings:["Settings","ការកំណត់","设置"],admin:["Admin Panel","គ្រប់គ្រង Admin","管理面板"]};const order=Object.keys(names);let me=null,reg=false,lang=0,theme=localStorage.getItem("aster-theme")||"light";const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(p,o={}){const r=await fetch(p,{credentials:"same-origin",headers:{"content-type":"application/json"},...o});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed");return d}
-function renderNav(){let pages=order.filter(x=>x!=="admin"||me?.role==="admin");for(let id of ["nav","mobile"])document.getElementById(id).innerHTML=pages.map(p=>'<button data-page="'+p+'">'+names[p][lang]+'</button>').join("");document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>go(b.dataset.page))}
+const navIcons={dashboard:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5M9 21v-7h6v7"/>',markets:'<path d="M3 17 8 12l4 3 8-9"/><path d="M15 6h5v5"/>',signals:'<path d="M12 3 21 8v8l-9 5-9-5V8z"/><path d="m8 12 2.5 2.5L16 9"/>',history:'<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',analysis:'<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 5-7"/>',charts:'<path d="M4 19V5M4 19h17"/><path d="M7 15V9m5 10V5m5 14v-8"/>',performance:'<path d="M4 19h16"/><path d="m6 15 4-4 3 3 6-8"/>',notifications:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',membership:'<path d="m12 3 2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2z"/>',admin:'<path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/>'};
+function navSvg(p){return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+navIcons[p]+'</g></svg>'}
+function renderNav(){let pages=order.filter(x=>x!=="admin"||me?.role==="admin");for(let id of ["nav","mobile"])document.getElementById(id).innerHTML=pages.map(p=>'<button data-page="'+p+'" aria-label="'+names[p][0]+'">'+navSvg(p)+'<span>'+names[p][lang]+'</span></button>').join("");document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>go(b.dataset.page))}
 function go(p){if(p==="charts")loadChart();if(p==="analysis")loadAnalysis();if(p==="notifications")loadNotifications();document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===p));document.querySelectorAll("[data-page]").forEach(x=>x.classList.toggle("active",x.dataset.page===p));document.getElementById("title").textContent=names[p][lang];if(p==="admin")loadUsers();if(p==="history")loadSignals();scrollTo(0,0)}
 function setLang(v){lang=["en","km","zh"].indexOf(v);if(lang<0)lang=0;localStorage.setItem("aster-lang",v);document.getElementById("lang").value=v;document.getElementById("lang2").value=v;renderNav();let p=document.querySelector(".page.active")?.id||"dashboard";document.getElementById("title").textContent=names[p][lang]}document.getElementById("lang").onchange=e=>setLang(e.target.value);document.getElementById("lang2").onchange=e=>setLang(e.target.value);
 function mode(){document.getElementById("password").minLength=reg?8:1;document.getElementById("password").placeholder=reg?"Password · 8+ characters":"Password";document.getElementById("authTitle").textContent=reg?"Create account":"Welcome back";document.getElementById("authDesc").textContent=reg?"Start your 7-day trial.":"Sign in to your workspace.";document.getElementById("authSubmit").textContent=reg?"Create account":"Sign in";document.getElementById("switchText").textContent=reg?"Already have an account?":"New to ASTER?";document.getElementById("switchMode").textContent=reg?"Sign in":"Create account"}document.getElementById("switchMode").onclick=()=>{reg=!reg;mode()};

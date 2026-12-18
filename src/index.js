@@ -212,7 +212,7 @@ async function api(req,env,ctx){
    await env.DB.prepare("SELECT 1 FROM aster_market_cache LIMIT 1").first();
    await env.DB.prepare("SELECT 1 FROM aster_scan_runs LIMIT 1").first();
   }catch(e){db="error";schema="missing_or_outdated_schema"}
-  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:db!=="connected"?"disabled_missing_schema":!env.MARKET_DATA_API_KEY?"disabled_missing_provider":"scheduled",timestamp:now()});
+  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,telegram:!!(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID),push:!!(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY),scanner:db!=="connected"?"disabled_missing_schema":!env.MARKET_DATA_API_KEY?"disabled_missing_provider":"scheduled",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);

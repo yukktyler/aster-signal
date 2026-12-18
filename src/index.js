@@ -208,9 +208,10 @@ async function api(req,env,ctx){
   let db="connected",schema="ready";
   try{
    await env.DB.prepare("SELECT 1 FROM aster_users LIMIT 1").first();
+   await env.DB.prepare("SELECT username FROM aster_users LIMIT 1").first();
    await env.DB.prepare("SELECT 1 FROM aster_market_cache LIMIT 1").first();
    await env.DB.prepare("SELECT 1 FROM aster_scan_runs LIMIT 1").first();
-  }catch(e){db="error";schema="missing_core_tables"}
+  }catch(e){db="error";schema="missing_or_outdated_schema"}
   return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:db!=="connected"?"disabled_missing_schema":!env.MARKET_DATA_API_KEY?"disabled_missing_provider":"scheduled",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){

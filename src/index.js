@@ -5,7 +5,7 @@ import { notificationAllowed } from "./notification-rules.mjs";
 import { validateCredentials, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 import { validateCandles, classifyFreshness } from "./market-quality.mjs";
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
 const MARKET_SYMBOLS = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NAS100: "NDX" };
 const json = (data, status=200, headers={}) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers}});

@@ -122,7 +122,7 @@ async function trackSignals(env){
    else if(target(1)&&s.status==="ACTIVE"){status="TP1 HIT";updates.push("TP1_HIT")}
    if(new Date(s.expires_at)<new Date()&&status!=="TP3 HIT"&&status!=="STOP LOSS"){status="EXPIRED";updates.push("EXPIRED")}
    await env.DB.prepare("UPDATE aster_signals SET status=?,last_price=?,tp1_hit_at=CASE WHEN ?='TP1_HIT' THEN ? ELSE tp1_hit_at END,tp2_hit_at=CASE WHEN ?='TP2_HIT' THEN ? ELSE tp2_hit_at END,tp3_hit_at=CASE WHEN ?='TP3 HIT' THEN ? ELSE tp3_hit_at END,closed_at=CASE WHEN ? IN ('TP3 HIT','STOP LOSS','EXPIRED') THEN ? ELSE closed_at END WHERE id=?")
-   .bind(status,p,updates.includes("TP1_HIT")?"TP1_HIT":"",now(),updates.includes("TP2_HIT")?"TP2_HIT":"",now(),status,status,now(),status,now(),s.id).run();
+   .bind(status,p,updates.includes("TP1_HIT")?"TP1_HIT":"",now(),updates.includes("TP2_HIT")?"TP2_HIT":"",now(),status==="TP3 HIT"?"TP3 HIT":"",now(),status,now(),s.id).run();
    for(const ev of updates)await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),s.id,ev,p).run();
   }catch(e){console.log("Tracker error",s.id,e.message)}
  }

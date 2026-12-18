@@ -117,9 +117,9 @@ async function trackSignals(env){
    const target=(n)=>s.direction==="BUY"?p>=s["tp"+n]:p<=s["tp"+n];
    let status=s.status,updates=[];
    if(hit){status="STOP LOSS";updates.push("STOP_LOSS")}
-   else if(target(3)){status="TP3 HIT";updates.push("TP3_HIT")}
-   else if(target(2)&&s.status!=="TP2 HIT"){status="TP2 HIT";updates.push("TP2_HIT")}
-   else if(target(1)&&s.status==="ACTIVE"){status="TP1 HIT";updates.push("TP1_HIT")}
+   else if(target(3)){status="TP3 HIT";if(!s.tp1_hit_at)updates.push("TP1_HIT");if(!s.tp2_hit_at)updates.push("TP2_HIT");if(!s.tp3_hit_at)updates.push("TP3_HIT")}
+   else if(target(2)){status="TP2 HIT";if(!s.tp1_hit_at)updates.push("TP1_HIT");if(!s.tp2_hit_at)updates.push("TP2_HIT")}
+   else if(target(1)&&!s.tp1_hit_at){status="TP1 HIT";updates.push("TP1_HIT")}
    if(new Date(s.expires_at)<new Date()&&status!=="TP3 HIT"&&status!=="STOP LOSS"){status="EXPIRED";updates.push("EXPIRED")}
    await env.DB.prepare("UPDATE aster_signals SET status=?,last_price=?,tp1_hit_at=CASE WHEN ?='TP1_HIT' THEN ? ELSE tp1_hit_at END,tp2_hit_at=CASE WHEN ?='TP2_HIT' THEN ? ELSE tp2_hit_at END,tp3_hit_at=CASE WHEN ?='TP3 HIT' THEN ? ELSE tp3_hit_at END,closed_at=CASE WHEN ? IN ('TP3 HIT','STOP LOSS','EXPIRED') THEN ? ELSE closed_at END WHERE id=?")
    .bind(status,p,updates.includes("TP1_HIT")?"TP1_HIT":"",now(),updates.includes("TP2_HIT")?"TP2_HIT":"",now(),status==="TP3 HIT"?"TP3 HIT":"",now(),status,now(),s.id).run();

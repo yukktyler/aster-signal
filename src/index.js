@@ -38,6 +38,13 @@ async function currentUser(req,env){
 }
 const requireDb=env=>{if(!env.DB)throw new Error("Database binding is unavailable");};
 const isAdmin=u=>u&&u.role==="admin";
+const membershipBlocked=u=>{
+ if(!u||isAdmin(u))return false;
+ const status=String(u.membership_status||"").toLowerCase();
+ if(["suspended","expired"].includes(status))return true;
+ if(!["trial","active","lifetime"].includes(status))return true;
+ return !!(u.membership_expires_at&&Date.parse(u.membership_expires_at)<=Date.now());
+};
 async function marketSnapshot(env,symbol,interval="15min",outputsize=240){
  if(!env.MARKET_DATA_API_KEY)throw new Error("Market data provider is not configured");
  const provider=MARKET_SYMBOLS[symbol];if(!provider)throw new Error("Unsupported symbol");
@@ -90,9 +97,13 @@ async function runScan(env,source="manual"){
     await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)")
      .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward,multiTimeframe:a.multiTimeframe}),a.entry,snap.price,expiry).run();
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
-    outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score,multiTimeframe:a.multiTimeframe});
-    await notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3);
-    await sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`);
+    const deliveries=await Promise.allSettled([
+     notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3),
+     sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`)
+    ]);
+    const deliveryErrors=deliveries.filter(x=>x.status==="rejected").map(x=>x.reason?.message||"delivery failed");
+    if(deliveryErrors.length)console.error("Signal published but notification delivery had errors",symbol,deliveryErrors);
+    outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score,multiTimeframe:a.multiTimeframe,notificationDelivery:deliveryErrors.length?"PARTIAL":"OK"});
    }catch(e){outcomes.push({symbol,status:"ERROR",reason:e.message})}
   }
   const status=outcomes.some(x=>x.status==="PUBLISHED")?"COMPLETED":"NO_SETUP";
@@ -159,6 +170,7 @@ async function api(req,env,ctx){
   await audit(env,uid,"ADMIN_BOOTSTRAP",email);return json({ok:true,message:"Admin created. Sign in normally."},201);
  }
  if(path.startsWith("/api/")&&!me&&!(path==="/api/markets"||path==="/api/signals"||path==="/api/performance"))return json({error:"Authentication required."},401);
+ if(me&&path!=="/api/auth/me"&&path!=="/api/auth/logout"&&membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
  if(path==="/api/markets"&&method==="GET"){
   const rows=await env.DB.prepare("SELECT symbol,price,change_pct,source,fetched_at FROM aster_market_cache ORDER BY symbol").all();
   return json({markets:rows.results||[],providerConfigured:!!env.MARKET_DATA_API_KEY});
@@ -191,7 +203,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/scan"&&method==="POST"){
   if(!me)return json({error:"Sign in to scan."},401);
-  if(me.membership_status==="suspended"||me.membership_status==="expired"||(me.membership_expires_at&&Date.parse(me.membership_expires_at)<Date.now()))return json({error:"Your trial or membership has expired. Contact an administrator to restore access."},403);
+  if(membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
   if(!env.MARKET_DATA_API_KEY)return json({error:"Market data provider is not configured. Scanner remains safely disabled."},503);
   const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
   if(recent)return json({error:"A scan ran recently. Please wait a few minutes."},429);
@@ -210,7 +222,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/performance"&&method==="GET"){
   const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,last_price,status FROM aster_signals WHERE status IN ('TP3 HIT','STOP LOSS','EXPIRED')").all();const items=[];
-  for(const s of rows.results||[]){const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();const types=(ev.results||[]).map(x=>x.event_type);let r=0;if(types.includes("TP3_HIT"))r=2.25;else if(types.includes("STOP_LOSS"))r=types.includes("TP2_HIT")?.25:types.includes("TP1_HIT")?-.5:-1;else if(types.includes("EXPIRED"))r=s.direction==="BUY"?(s.last_price-s.entry)/Math.abs(s.entry-s.stop_loss):(s.entry-s.last_price)/Math.abs(s.entry-s.stop_loss);items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:types.includes("TP1_HIT"),tp2:types.includes("TP2_HIT"),tp3:types.includes("TP3_HIT")})}
+  for(const s of rows.results||[]){const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();const types=(ev.results||[]).map(x=>x.event_type);const hit1=types.includes("TP1_HIT"),hit2=types.includes("TP2_HIT"),hit3=types.includes("TP3_HIT");const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0;if(hit3)r=2.25;else if(types.includes("STOP_LOSS"))r=hit2?.25:hit1?-.5:-1;else if(types.includes("EXPIRED")&&risk>0){const locked=(hit1?.25:0)+(hit2?.5:0),remaining=1-(hit1?.25:0)-(hit2?.25:0),move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:hit1,tp2:hit2,tp3:hit3})}
   const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);return json({total,wins,losses,win_rate:total?+(wins/total*100).toFixed(1):0,total_r:+totalR.toFixed(2),average_r:total?+(totalR/total).toFixed(3):0,tp1:items.filter(x=>x.tp1).length,tp2:items.filter(x=>x.tp2).length,tp3:items.filter(x=>x.tp3).length,stop_loss:items.filter(x=>x.status==="STOP LOSS").length,closed:items});
  }
  if(path==="/api/admin/users"&&method==="GET"){

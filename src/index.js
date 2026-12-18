@@ -1,6 +1,7 @@
 import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
 import { accountChangeBlockReason } from "./security-rules.mjs";
 import { sendWebPush } from "./push.mjs";
+import { notificationAllowed } from "./notification-rules.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
@@ -86,8 +87,7 @@ async function sendPushToUser(env,userId,title,message,tag,eventType="ALERT"){
  const setting=await env.DB.prepare("SELECT setting_value FROM aster_settings WHERE setting_key='push_enabled'").first();
  if(setting?.setting_value==="0"){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","Push disabled globally by administrator");return {skipped:true,reason:"Push disabled globally"}}
  const pref=await env.DB.prepare("SELECT new_signal,target_updates,push_enabled FROM aster_notification_preferences WHERE user_id=?").bind(userId).first();
- const category=eventType==="NEW_SIGNAL"||eventType==="TEST"?"new_signal":"target_updates";
- if(pref&&(!pref.push_enabled||!pref[category])){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","User preference disabled this notification");return {skipped:true,reason:"User preference disabled"}}
+ if(!notificationAllowed(pref,eventType,true)){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","User preference disabled this notification");return {skipped:true,reason:"User preference disabled"}}
  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","VAPID is not configured");return {skipped:true,reason:"VAPID is not configured"}}
  const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM aster_push_subscriptions WHERE user_id=?").bind(userId).all();
  if(!(rows.results||[]).length){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","No registered device");return {sent:0,failed:0,skipped:1}}

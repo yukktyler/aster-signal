@@ -26,9 +26,13 @@ const body = async r => {
 };
 async function checkRateLimit(env,req,route,limit,windowSeconds){
  const ip=req.headers.get("cf-connecting-ip")||"unknown";
- const keyHash=await digest(route+":"+ip),stamp=Math.floor(Date.now()/1000),updated=now();
+ const secret=env.RATE_LIMIT_SECRET||env.ADMIN_BOOTSTRAP_KEY;
+ let keyHash;
+ if(secret){const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);keyHash=hex(await crypto.subtle.sign("HMAC",key,enc.encode(route+":"+ip)))}
+ else keyHash=await digest("aster-rate-limit:"+route+":"+ip);
+ const stamp=Math.floor(Date.now()/1000),updated=now();
  await env.DB.prepare("INSERT INTO aster_rate_limits(key_hash,route,window_started_at,attempts,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key_hash,route) DO UPDATE SET attempts=CASE WHEN window_started_at+?<=? THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at+?<=? THEN ? ELSE window_started_at END,updated_at=excluded.updated_at")
- .bind(keyHash,route,stamp,1,updated,windowSeconds,stamp,windowSeconds,stamp,stamp,updated).run();
+ .bind(keyHash,route,stamp,1,updated,windowSeconds,stamp,windowSeconds,stamp,stamp).run();
  const row=await env.DB.prepare("SELECT attempts FROM aster_rate_limits WHERE key_hash=? AND route=?").bind(keyHash,route).first();
  return Number(row?.attempts||0)<=limit;
 }
@@ -114,11 +118,16 @@ async function sendPushToUser(env,userId,title,message,tag,eventType="ALERT"){
 }
 async function notifyUsers(env,type,title,message){
  const users=await env.DB.prepare("SELECT id FROM aster_users WHERE status='active' AND membership_status IN ('trial','active','lifetime') AND (membership_expires_at IS NULL OR membership_expires_at>?)").bind(now()).all();
- for(const u of users.results||[]){
-  await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
-  await logDelivery(env,u.id,type,"IN_APP","SENT","Saved to notification inbox");
-  const delivery=await sendPushToUser(env,u.id,title,message,type+"-"+u.id,type);
-  if(delivery.failed)console.error("Push delivery failed",u.id,delivery);
+ const recipients=users.results||[];
+ for(let offset=0;offset<recipients.length;offset+=8){
+  const batch=recipients.slice(offset,offset+8);
+  const outcomes=await Promise.allSettled(batch.map(async u=>{
+   await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
+   await logDelivery(env,u.id,type,"IN_APP","SENT","Saved to notification inbox");
+   const delivery=await sendPushToUser(env,u.id,title,message,type+"-"+u.id,type);
+   if(delivery.failed)console.error("Push delivery failed",u.id,delivery);
+  }));
+  for(const outcome of outcomes)if(outcome.status==="rejected")console.error("Notification recipient processing failed",outcome.reason?.message||"unknown error");
  }
 }
 async function runScan(env,source="manual"){

@@ -74,12 +74,26 @@ async function saveFrame(env,snapshot,interval){
  await env.DB.prepare("INSERT INTO aster_market_frames(symbol,interval,candles_json,price,source,fetched_at) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,interval) DO UPDATE SET candles_json=excluded.candles_json,price=excluded.price,source=excluded.source,fetched_at=excluded.fetched_at")
  .bind(snapshot.symbol,interval,JSON.stringify(snapshot.candles),snapshot.price,snapshot.source,snapshot.fetchedAt).run();
 }
-async function sendPushToUser(env,userId,title,message,tag){
- if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return {skipped:true,reason:"VAPID is not configured"};
+async function logDelivery(env,userId,eventType,channel,status,detail=""){
+ await env.DB.prepare("INSERT INTO aster_delivery_logs(id,user_id,event_type,channel,status,detail,created_at) VALUES(?,?,?,?,?,?,?)")
+ .bind(id(),userId||null,String(eventType).slice(0,80),channel,status,String(detail).slice(0,500),now()).run();
+}
+async function sendTelegramTracked(env,eventType,message,userId=null){
+ try{const result=await sendTelegram(env,message);await logDelivery(env,userId,eventType,"TELEGRAM",result.skipped?"SKIPPED":"SENT",result.reason||"Telegram accepted message");return result}
+ catch(e){await logDelivery(env,userId,eventType,"TELEGRAM","FAILED",e.message);throw e}
+}
+async function sendPushToUser(env,userId,title,message,tag,eventType="ALERT"){
+ const setting=await env.DB.prepare("SELECT setting_value FROM aster_settings WHERE setting_key='push_enabled'").first();
+ if(setting?.setting_value==="0"){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","Push disabled globally by administrator");return {skipped:true,reason:"Push disabled globally"}}
+ const pref=await env.DB.prepare("SELECT new_signal,target_updates,push_enabled FROM aster_notification_preferences WHERE user_id=?").bind(userId).first();
+ const category=eventType==="NEW_SIGNAL"||eventType==="TEST"?"new_signal":"target_updates";
+ if(pref&&(!pref.push_enabled||!pref[category])){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","User preference disabled this notification");return {skipped:true,reason:"User preference disabled"}}
+ if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","VAPID is not configured");return {skipped:true,reason:"VAPID is not configured"}}
  const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM aster_push_subscriptions WHERE user_id=?").bind(userId).all();
+ if(!(rows.results||[]).length){await logDelivery(env,userId,eventType,"PUSH","SKIPPED","No registered device");return {sent:0,failed:0,skipped:1}}
  const results=await Promise.all((rows.results||[]).map(async row=>{
-  try{return await sendWebPush({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},{title,body:String(message).slice(0,180),tag,url:"/?page=notifications"},env)}
-  catch(e){if(e.status===404||e.status===410)await env.DB.prepare("DELETE FROM aster_push_subscriptions WHERE id=?").bind(row.id).run();return {error:e.message}}
+  try{await sendWebPush({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},{title,body:String(message).slice(0,180),tag,url:"/?page=notifications"},env);await logDelivery(env,userId,eventType,"PUSH","SENT","Push service accepted delivery");return {sent:true}}
+  catch(e){if(e.status===404||e.status===410)await env.DB.prepare("DELETE FROM aster_push_subscriptions WHERE id=?").bind(row.id).run();await logDelivery(env,userId,eventType,"PUSH","FAILED",e.message);return {error:e.message}}
  }));
  return {sent:results.filter(x=>x?.sent).length,failed:results.filter(x=>x?.error).length};
 }
@@ -87,7 +101,8 @@ async function notifyUsers(env,type,title,message){
  const users=await env.DB.prepare("SELECT id FROM aster_users WHERE status='active' AND membership_status IN ('trial','active','lifetime') AND (membership_expires_at IS NULL OR membership_expires_at>?)").bind(now()).all();
  for(const u of users.results||[]){
   await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
-  const delivery=await sendPushToUser(env,u.id,title,message,type+"-"+u.id);
+  await logDelivery(env,u.id,type,"IN_APP","SENT","Saved to notification inbox");
+  const delivery=await sendPushToUser(env,u.id,title,message,type+"-"+u.id,type);
   if(delivery.failed)console.error("Push delivery failed",u.id,delivery);
  }
 }
@@ -114,7 +129,7 @@ async function runScan(env,source="manual"){
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
     const deliveries=await Promise.allSettled([
      notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3),
-     sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`)
+     sendTelegramTracked(env,"NEW_SIGNAL",`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`)
     ]);
     const deliveryErrors=deliveries.filter(x=>x.status==="rejected").map(x=>x.reason?.message||"delivery failed");
     if(deliveryErrors.length)console.error("Signal published but notification delivery had errors",symbol,deliveryErrors);
@@ -232,10 +247,23 @@ async function api(req,env,ctx){
   return json({ok:true,enabled:true});
  }
  if(path==="/api/push/test"&&method==="POST"){
-  const result=await sendPushToUser(env,me.id,"ASTER SIGNAL · Test notification","Push notifications are connected successfully.","aster-test-"+me.id);
+  const result=await sendPushToUser(env,me.id,"ASTER SIGNAL · Test notification","Push notifications are connected successfully.","aster-test-"+me.id,"TEST");
   if(result.skipped)return json({error:result.reason},503);
   if(!result.sent)return json({error:"No push notification was delivered.",delivery:result},502);
   return json({ok:true,delivery:result});
+ }
+ if(path==="/api/notifications/preferences"&&method==="GET"){
+  const r=await env.DB.prepare("SELECT new_signal,target_updates,push_enabled FROM aster_notification_preferences WHERE user_id=?").bind(me.id).first();
+  return json({preferences:r||{new_signal:1,target_updates:1,push_enabled:1}});
+ }
+ if(path==="/api/notifications/preferences"&&method==="POST"){
+  const b=await body(req),keys=["new_signal","target_updates","push_enabled"];
+  if(keys.some(k=>b[k]!==undefined&&![true,false,0,1].includes(b[k])))return json({error:"Preferences must be boolean values."},400);
+  const current=await env.DB.prepare("SELECT new_signal,target_updates,push_enabled FROM aster_notification_preferences WHERE user_id=?").bind(me.id).first();
+  const v=keys.map(k=>b[k]===undefined?Number(current?.[k]??1):(b[k]===true||b[k]===1?1:0));
+  await env.DB.prepare("INSERT INTO aster_notification_preferences(user_id,new_signal,target_updates,push_enabled,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET new_signal=excluded.new_signal,target_updates=excluded.target_updates,push_enabled=excluded.push_enabled,updated_at=excluded.updated_at").bind(me.id,...v,now()).run();
+  await audit(env,me.id,"NOTIFICATION_PREFERENCES_UPDATED",JSON.stringify(v));
+  return json({ok:true,preferences:{new_signal:v[0],target_updates:v[1],push_enabled:v[2]}});
  }
  if(path==="/api/push/unsubscribe"&&method==="POST"){
   const b=await body(req),endpoint=String(b.endpoint||"");
@@ -277,6 +305,23 @@ async function api(req,env,ctx){
   for(const s of rows.results||[]){const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();const types=(ev.results||[]).map(x=>x.event_type);const hit1=types.includes("TP1_HIT"),hit2=types.includes("TP2_HIT"),hit3=types.includes("TP3_HIT");const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0;if(hit3)r=2.25;else if(types.includes("STOP_LOSS"))r=hit2?.25:hit1?-.5:-1;else if(types.includes("EXPIRED")&&risk>0){const locked=(hit1?.25:0)+(hit2?.5:0),remaining=1-(hit1?.25:0)-(hit2?.25:0),move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:hit1,tp2:hit2,tp3:hit3})}
   const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);return json({total,wins,losses,win_rate:total?+(wins/total*100).toFixed(1):0,total_r:+totalR.toFixed(2),average_r:total?+(totalR/total).toFixed(3):0,tp1:items.filter(x=>x.tp1).length,tp2:items.filter(x=>x.tp2).length,tp3:items.filter(x=>x.tp3).length,stop_loss:items.filter(x=>x.status==="STOP LOSS").length,closed:items});
  }
+ if(path==="/api/admin/delivery"&&method==="GET"){
+  if(!isAdmin(me))return json({error:"Admin only."},403);
+  const [summary,recent,devices,setting]=await Promise.all([
+   env.DB.prepare("SELECT channel,status,COUNT(*) AS total FROM aster_delivery_logs WHERE created_at>=datetime('now','-24 hours') GROUP BY channel,status ORDER BY channel,status").all(),
+   env.DB.prepare("SELECT l.id,l.user_id,u.email,l.event_type,l.channel,l.status,l.detail,l.created_at FROM aster_delivery_logs l LEFT JOIN aster_users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 100").all(),
+   env.DB.prepare("SELECT COUNT(*) AS total,COUNT(DISTINCT user_id) AS users FROM aster_push_subscriptions").first(),
+   env.DB.prepare("SELECT setting_value FROM aster_settings WHERE setting_key='push_enabled'").first()
+  ]);
+  return json({summary:summary.results||[],recent:recent.results||[],devices:devices||{total:0,users:0},pushEnabled:setting?.setting_value!=="0"});
+ }
+ if(path==="/api/admin/delivery/settings"&&method==="POST"){
+  if(!isAdmin(me))return json({error:"Admin only."},403);
+  const b=await body(req);if(typeof b.pushEnabled!=="boolean")return json({error:"pushEnabled must be true or false."},400);
+  await env.DB.prepare("INSERT INTO aster_settings(setting_key,setting_value,updated_at) VALUES('push_enabled',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at").bind(b.pushEnabled?"1":"0",now()).run();
+  await audit(env,me.id,"GLOBAL_PUSH_SETTING_CHANGED",b.pushEnabled?"enabled":"disabled");
+  return json({ok:true,pushEnabled:b.pushEnabled});
+ }
  if(path==="/api/admin/users"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
   const r=await env.DB.prepare("SELECT id,email,role,status,membership_status,membership_expires_at,created_at FROM aster_users ORDER BY created_at DESC LIMIT 200").all();return json({users:r.results||[]});
@@ -307,7 +352,7 @@ async function api(req,env,ctx){
   await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",entry).run();
   const delivery=await Promise.allSettled([
    notifyUsers(env,"NEW_SIGNAL","New "+b.direction+" setup - "+symbol,"Entry "+entry+" / SL "+sl+" / TP1 "+t1+" / TP2 "+t2+" / TP3 "+t3),
-   sendTelegram(env,"ASTER SIGNAL - "+symbol+" "+b.direction+"\nEntry: "+entry+"\nSL: "+sl+"\nTP1: "+t1+"\nTP2: "+t2+"\nTP3: "+t3+"\nGrade: MANUAL")
+   sendTelegramTracked(env,"NEW_SIGNAL","ASTER SIGNAL - "+symbol+" "+b.direction+"\nEntry: "+entry+"\nSL: "+sl+"\nTP1: "+t1+"\nTP2: "+t2+"\nTP3: "+t3+"\nGrade: MANUAL")
   ]);
   await audit(env,me.id,"SIGNAL_CREATED",sid);
   return json({ok:true,id:sid,notificationDelivery:delivery.every(x=>x.status==="fulfilled")?"OK":"PARTIAL"},201);

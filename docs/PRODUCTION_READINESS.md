@@ -38,7 +38,7 @@ Required for market scanning:
 - `MARKET_DATA_API_KEY`
 
 Required before creating the first administrator:
-- `ADMIN_BOOTSTRAP_KEY` — temporary strong secret. The existing `OWNER_SETUP_SECRET` is a different name and is not read as a fallback by this Worker.
+- `ADMIN_BOOTSTRAP_KEY` or the existing `OWNER_SETUP_SECRET` — temporary strong secret. The Worker accepts either name for first-admin setup.
 
 Recommended:
 - `RATE_LIMIT_SECRET`

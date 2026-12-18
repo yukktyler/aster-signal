@@ -209,7 +209,7 @@ async function api(req,env,ctx){
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);
-  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:10,maximum:128});
+  const b=await body(req),credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});
   if(!credentials.ok)return json({error:credentials.reason},400);
   const {email,password:pw}=credentials;
   const count=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE email=?").bind(email).first();if(count?.n)return json({error:"An account with this email already exists."},409);
@@ -241,7 +241,7 @@ async function api(req,env,ctx){
   if(!await checkRateLimit(env,req,"admin-bootstrap",5,3600))return json({error:"Too many bootstrap attempts. Try again later."},429);
   const b=await body(req);if(b.key!==bootstrapKey)return json({error:"Invalid bootstrap key."},403);
   const admins=await env.DB.prepare("SELECT COUNT(*) n FROM aster_users WHERE role='admin'").first();if(admins?.n)return json({error:"An administrator already exists."},409);
-  const credentials=validateCredentials(b.email,b.password,{minimum:12,maximum:128});if(!credentials.ok)return json({error:credentials.reason},400);const {email,password:pw}=credentials;
+  const credentials=validateCredentials(b.email,b.password,{minimum:8,maximum:128});if(!credentials.ok)return json({error:credentials.reason},400);const {email,password:pw}=credentials;
   const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,email,password_hash,role,membership_status) VALUES(?,?,?,'admin','lifetime')").bind(uid,email,await passwordHash(pw)).run();
   await audit(env,uid,"ADMIN_BOOTSTRAP",email);return json({ok:true,message:"Admin created. Sign in normally."},201);
  }

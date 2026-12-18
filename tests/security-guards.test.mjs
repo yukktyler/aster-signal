@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateCredentials,validateUsername,validatePushEndpoint,isSameOriginMutation,securityHeaders} from "../src/security-guards.mjs";
+import {validateCredentials,validatePassword,validateUsername,validatePushEndpoint,isSameOriginMutation,securityHeaders} from "../src/security-guards.mjs";
 
 test("normalizes valid email and accepts a strong password",()=>{
  const r=validateCredentials(" USER@example.com ","a-secure-password");
@@ -38,4 +38,10 @@ test("validates case-insensitive username format",()=>{
  assert.equal(validateUsername("ab").ok,false);
  assert.equal(validateUsername("bad name").ok,false);
  assert.equal(validateUsername("name@example.com").ok,false);
+});
+
+test("validates username-only password credentials",()=>{
+ assert.equal(validatePassword("12345678").ok,true);
+ assert.equal(validatePassword("short").ok,false);
+ assert.equal(validatePassword("x".repeat(129)).ok,false);
 });

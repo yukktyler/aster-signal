@@ -40,12 +40,12 @@ async function marketSnapshot(env,symbol){
  if(!env.MARKET_DATA_API_KEY)throw new Error("Market data provider is not configured");
  const provider=MARKET_SYMBOLS[symbol];if(!provider)throw new Error("Unsupported symbol");
  const url=new URL("https://api.twelvedata.com/time_series");
- url.searchParams.set("symbol",provider);url.searchParams.set("interval","15min");url.searchParams.set("outputsize","120");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
+ url.searchParams.set("symbol",provider);url.searchParams.set("interval","15min");url.searchParams.set("outputsize","120");url.searchParams.set("timezone","UTC");url.searchParams.set("apikey",env.MARKET_DATA_API_KEY);
  const res=await fetch(url,{signal:AbortSignal.timeout(12000)});const data=await res.json();
  if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<60)throw new Error(data.message||"Insufficient market candles");
  const candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)}));
  if(candles.some(c=>![c.open,c.high,c.low,c.close].every(Number.isFinite)))throw new Error("Invalid candle values");
- const last=candles.at(-1),prev=candles.at(-2);
+ const last=candles.at(-1),prev=candles.at(-2);const candleTime=Date.parse(last.time.replace(" ","T")+"Z");if(!Number.isFinite(candleTime)||Date.now()-candleTime>50*60*1000||candleTime>Date.now()+5*60*1000)throw new Error("Latest 15m candle is stale or has an invalid timestamp");
  return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now()};
 }
 const ema=(values,p)=>{const k=2/(p+1);let v=values.slice(0,p).reduce((a,b)=>a+b,0)/p;for(let i=p;i<values.length;i++)v=values[i]*k+v*(1-k);return v};
@@ -99,7 +99,7 @@ async function runScan(env,source="manual"){
      .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,review}),a.entry,snap.price,expiry).run();
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
     outcomes.push({symbol,status:"PUBLISHED",signalId:sid,score:a.score});
-    if(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID)ctxWait(env,fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`})}));
+    await sendTelegram(env,`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`);
    }catch(e){outcomes.push({symbol,status:"ERROR",reason:e.message})}
   }
   const status=outcomes.some(x=>x.status==="PUBLISHED")?"COMPLETED":"NO_SETUP";
@@ -170,6 +170,13 @@ async function api(req,env,ctx){
   const rows=await env.DB.prepare("SELECT symbol,price,change_pct,source,fetched_at FROM aster_market_cache ORDER BY symbol").all();
   return json({markets:rows.results||[],providerConfigured:!!env.MARKET_DATA_API_KEY});
  }
+ if(path==="/api/markets/candles"&&method==="GET"){
+  const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
+  const row=await env.DB.prepare("SELECT symbol,price,change_pct,source,fetched_at,candles_json FROM aster_market_cache WHERE symbol=?").bind(symbol).first();
+  if(!row)return json({symbol,candles:[],error:"No cached market candles. Run a verified scan first."},404);
+  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}
+  return json({symbol,price:row.price,changePct:row.change_pct,source:row.source,fetchedAt:row.fetched_at,candles});
+ }
  if(path==="/api/signals"&&method==="GET"){
   const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
   const r=status?await env.DB.prepare(sql).bind(status).all():await env.DB.prepare(sql).all();return json({signals:r.results||[]});
@@ -180,6 +187,17 @@ async function api(req,env,ctx){
   const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
   if(recent)return json({error:"A scan ran recently. Please wait a few minutes."},429);
   const result=await runScan(env,"manual");return json(result);
+ }
+ if(path==="/api/events"&&method==="GET"){
+  const signalId=String(u.searchParams.get("signal_id")||"");if(!signalId)return json({error:"signal_id is required."},400);
+  const signal=await env.DB.prepare("SELECT id FROM aster_signals WHERE id=?").bind(signalId).first();if(!signal)return json({error:"Signal not found."},404);
+  const events=await env.DB.prepare("SELECT event_type,price,created_at FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(signalId).all();
+  return json({events:events.results||[]});
+ }
+ if(path==="/api/scans"&&method==="GET"){
+  if(!isAdmin(me))return json({error:"Admin only."},403);
+  const runs=await env.DB.prepare("SELECT id,source,status,summary,started_at,finished_at FROM aster_scan_runs ORDER BY started_at DESC LIMIT 50").all();
+  return json({runs:runs.results||[]});
  }
  if(path==="/api/performance"&&method==="GET"){
   const r=await env.DB.prepare("SELECT COUNT(*) total,SUM(status='TP1 HIT' OR status='TP2 HIT' OR status='TP3 HIT') tp1,SUM(status='TP2 HIT' OR status='TP3 HIT') tp2,SUM(status='TP3 HIT') tp3,SUM(status='STOP LOSS') stop_loss FROM aster_signals WHERE status IN ('TP1 HIT','TP2 HIT','TP3 HIT','STOP LOSS')").first();
@@ -194,6 +212,10 @@ async function api(req,env,ctx){
   const b=await body(req);if(!b.id)return json({error:"User id required."},400);
   const sets=[],vals=[];for(const k of ["role","status","membership_status","membership_expires_at"]){if(b[k]!==undefined){sets.push(k+"=?");vals.push(b[k])}}
   if(!sets.length)return json({error:"No changes provided."},400);
+  if(b.role!==undefined&&!["user","admin"].includes(b.role))return json({error:"Invalid role."},400);
+  if(b.status!==undefined&&!["active","suspended"].includes(b.status))return json({error:"Invalid account status."},400);
+  if(b.membership_status!==undefined&&!["trial","active","expired","lifetime","suspended"].includes(b.membership_status))return json({error:"Invalid membership status."},400);
+  if(b.membership_expires_at!==undefined&&b.membership_expires_at!==null&&!Number.isFinite(Date.parse(b.membership_expires_at)))return json({error:"Invalid membership expiry date."},400);
   vals.push(b.id);await env.DB.prepare("UPDATE aster_users SET "+sets.join(",")+",updated_at=? WHERE id=?").bind(...vals.slice(0,-1),now(),vals.at(-1)).run();
   await audit(env,me.id,"USER_UPDATED",JSON.stringify(b));return json({ok:true});
  }

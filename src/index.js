@@ -1,5 +1,6 @@
 import { trendBias, runHistoricalBacktest } from "./mtf-backtest.mjs";
 import { accountChangeBlockReason } from "./security-rules.mjs";
+import { sendWebPush } from "./push.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 const VERSION = "1.0.0";
 const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
@@ -73,9 +74,22 @@ async function saveFrame(env,snapshot,interval){
  await env.DB.prepare("INSERT INTO aster_market_frames(symbol,interval,candles_json,price,source,fetched_at) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,interval) DO UPDATE SET candles_json=excluded.candles_json,price=excluded.price,source=excluded.source,fetched_at=excluded.fetched_at")
  .bind(snapshot.symbol,interval,JSON.stringify(snapshot.candles),snapshot.price,snapshot.source,snapshot.fetchedAt).run();
 }
+async function sendPushToUser(env,userId,title,message,tag){
+ if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return {skipped:true,reason:"VAPID is not configured"};
+ const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM aster_push_subscriptions WHERE user_id=?").bind(userId).all();
+ const results=await Promise.all((rows.results||[]).map(async row=>{
+  try{return await sendWebPush({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},{title,body:String(message).slice(0,180),tag,url:"/?page=notifications"},env)}
+  catch(e){if(e.status===404||e.status===410)await env.DB.prepare("DELETE FROM aster_push_subscriptions WHERE id=?").bind(row.id).run();return {error:e.message}}
+ }));
+ return {sent:results.filter(x=>x?.sent).length,failed:results.filter(x=>x?.error).length};
+}
 async function notifyUsers(env,type,title,message){
- const users=await env.DB.prepare("SELECT id FROM aster_users WHERE status='active'").all();
- for(const u of users.results||[])await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
+ const users=await env.DB.prepare("SELECT id FROM aster_users WHERE status='active' AND membership_status IN ('trial','active','lifetime') AND (membership_expires_at IS NULL OR membership_expires_at>?)").bind(now()).all();
+ for(const u of users.results||[]){
+  await env.DB.prepare("INSERT INTO aster_notifications(id,user_id,type,title,message,created_at) VALUES(?,?,?,?,?,?)").bind(id(),u.id,type,title,String(message).slice(0,800),now()).run();
+  const delivery=await sendPushToUser(env,u.id,title,message,type+"-"+u.id);
+  if(delivery.failed)console.error("Push delivery failed",u.id,delivery);
+ }
 }
 async function runScan(env,source="manual"){
  const runId=id(),started=now();await env.DB.prepare("INSERT INTO aster_scan_runs(id,source,status,started_at) VALUES(?,?,?,?)").bind(runId,source,"RUNNING",started).run();
@@ -198,6 +212,30 @@ async function api(req,env,ctx){
  if(path==="/api/backtest"&&method==="GET"){
   if(!me)return json({error:"Sign in to run a backtest."},401);const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
   const row=await env.DB.prepare("SELECT candles_json,fetched_at FROM aster_market_cache WHERE symbol=?").bind(symbol).first();if(!row)return json({error:"No cached 15m history is available."},404);let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}if(candles.length<212)return json({error:"At least 212 historical candles are required.",availableCandles:candles.length},422);return json({symbol,source:"Cached 15m candles",fetchedAt:row.fetched_at,...runHistoricalBacktest(candles,analyzeTradingSetup)});
+ }
+ if(path==="/api/push/public-key"&&method==="GET"){
+  if(!env.VAPID_PUBLIC_KEY)return json({error:"Push notifications are not configured on the server."},503);
+  return json({publicKey:env.VAPID_PUBLIC_KEY});
+ }
+ if(path==="/api/push/status"&&method==="GET"){
+  const r=await env.DB.prepare("SELECT COUNT(*) n FROM aster_push_subscriptions WHERE user_id=?").bind(me.id).first();
+  return json({enabled:(r?.n||0)>0,configured:!!(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY)});
+ }
+ if(path==="/api/push/subscribe"&&method==="POST"){
+  const b=await body(req),sub=b.subscription||{},endpoint=String(sub.endpoint||"");
+  let parsed;try{parsed=new URL(endpoint)}catch{return json({error:"Invalid push endpoint."},400)}
+  const allowed=parsed.protocol==="https:"&&(["fcm.googleapis.com","updates.push.services.mozilla.com","push.services.mozilla.com","web.push.apple.com","notify.windows.com"].some(host=>parsed.hostname===host||parsed.hostname.endsWith("."+host)));
+  const p256dh=String(sub.keys?.p256dh||""),auth=String(sub.keys?.auth||"");
+  if(!allowed||endpoint.length>2048||p256dh.length<80||p256dh.length>100||auth.length<20||auth.length>32)return json({error:"Invalid or unsupported push subscription."},400);
+  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return json({error:"Push notifications are not configured on the server."},503);
+  await env.DB.prepare("INSERT INTO aster_push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at").bind(id(),me.id,endpoint,p256dh,auth,now(),now()).run();
+  return json({ok:true,enabled:true});
+ }
+ if(path==="/api/push/unsubscribe"&&method==="POST"){
+  const b=await body(req),endpoint=String(b.endpoint||"");
+  if(!endpoint)return json({error:"Push endpoint is required."},400);
+  await env.DB.prepare("DELETE FROM aster_push_subscriptions WHERE endpoint=? AND user_id=?").bind(endpoint,me.id).run();
+  return json({ok:true,enabled:false});
  }
  if(path==="/api/notifications"&&method==="GET"){
   if(!me)return json({error:"Authentication required."},401);const r=await env.DB.prepare("SELECT id,type,title,message,created_at,read_at FROM aster_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(me.id).all();return json({notifications:r.results||[],unread:(r.results||[]).filter(x=>!x.read_at).length});

@@ -7,13 +7,14 @@ export function runHistoricalBacktest(candles,analyze){
  const rows=candles||[],trades=[];let i=210;
  while(i<rows.length-2){
   const setup=analyze({candles:rows.slice(0,i+1)});if(!setup||!setup.valid){i++;continue}
-  const entry=setup.entry,stop=setup.sl,risk=Math.abs(entry-stop),buy=setup.direction==="BUY";
-  if(!Number.isFinite(risk)||risk<=0){i++;continue}
+  const entry=Number(setup.entry),stop=Number(setup.sl),risk=Math.abs(entry-stop),buy=setup.direction==="BUY";
+  const levels=[Number(setup.tp1),Number(setup.tp2),Number(setup.tp3)];
+  const ordered=setup.direction==="BUY"?stop<entry&&entry<levels[0]&&levels[0]<levels[1]&&levels[1]<levels[2]:setup.direction==="SELL"&&stop>entry&&entry>levels[0]&&levels[0]>levels[1]&&levels[1]>levels[2];
+  if(!Number.isFinite(risk)||risk<=0||!Number.isFinite(entry)||!ordered||levels.some(x=>!Number.isFinite(x))){i++;continue}
   let units=1,realized=0,exitIndex=Math.min(rows.length-1,i+24),outcome="TIME_EXIT",targetIndex=0;
   for(let j=i+1;j<=exitIndex&&units>0;j++){
    const c=rows[j],stopped=buy?c.low<=stop:c.high>=stop;
    if(stopped){realized-=units;units=0;outcome="STOP_LOSS";exitIndex=j;break}
-   const levels=[setup.tp1,setup.tp2,setup.tp3];
    for(let n=targetIndex;n<3;n++){
     const hit=buy?c.high>=levels[n]:c.low<=levels[n];if(!hit)break;
     const portion=n===2?units:Math.min(units,.25);

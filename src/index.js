@@ -244,6 +244,15 @@ async function api(req,env,ctx){
  }
  if(path==="/api/auth/logout"&&method==="POST"){const raw=cookie(req,"aster_session");if(raw)await env.DB.prepare("DELETE FROM aster_sessions WHERE token_hash=?").bind(await digest(raw)).run();return json({ok:true},200,clearCookie)}
  if(path==="/api/auth/me"&&method==="GET")return json({user:me});
+ if(path==="/api/account/username"&&method==="POST"){
+  if(!me)return json({error:"Authentication required."},401);
+  const b=await body(req),check=validateUsername(b.username);if(!check.ok)return json({error:check.reason},400);
+  const exists=await env.DB.prepare("SELECT id FROM aster_users WHERE username=? COLLATE NOCASE AND id<>?").bind(check.username,me.id).first();
+  if(exists)return json({error:"That username is already taken."},409);
+  await env.DB.prepare("UPDATE aster_users SET username=?,updated_at=? WHERE id=?").bind(check.username,now(),me.id).run();
+  await audit(env,me.id,"USERNAME_UPDATED",check.username);
+  return json({ok:true,user:{...me,username:check.username}});
+ }
  if(path==="/api/admin/bootstrap"&&method==="POST"){
   const bootstrapKey=env.ADMIN_BOOTSTRAP_KEY||env.OWNER_SETUP_SECRET;
   if(!bootstrapKey)return json({error:"Admin bootstrap is disabled until an ADMIN_BOOTSTRAP_KEY or OWNER_SETUP_SECRET is configured."},503);

@@ -246,7 +246,19 @@ async function api(req,env,ctx){
  }
  if(path==="/api/auth/logout"&&method==="POST"){const raw=cookie(req,"aster_session");if(raw)await env.DB.prepare("DELETE FROM aster_sessions WHERE token_hash=?").bind(await digest(raw)).run();return json({ok:true},200,clearCookie)}
  if(path==="/api/auth/me"&&method==="GET")return json({user:me});
- if(path==="/api/account/username"&&method==="POST"){
+ if(path==="/api/account/password"&&method==="POST"){
+   if(!me)return json({error:"Authentication required."},401);
+   if(!await checkRateLimit(env,req,"change-password",8,3600))return json({error:"Too many password changes. Try again later."},429);
+   const b=await body(req),next=validatePassword(b.newPassword,{minimum:8,maximum:128});
+   if(!next.ok)return json({error:next.reason},400);
+   const user=await env.DB.prepare("SELECT password_hash FROM aster_users WHERE id=?").bind(me.id).first();
+   if(!user||!(await verifyPassword(String(b.currentPassword||""),user.password_hash)))return json({error:"Current password is incorrect."},401);
+   await env.DB.prepare("UPDATE aster_users SET password_hash=?,updated_at=? WHERE id=?").bind(await passwordHash(next.password),now(),me.id).run();
+   const raw=cookie(req,"aster_session");if(raw)await env.DB.prepare("DELETE FROM aster_sessions WHERE user_id=? AND token_hash<>?").bind(me.id,await digest(raw)).run();
+   await audit(env,me.id,"PASSWORD_CHANGED","self-service");
+   return json({ok:true,message:"Password updated. Other sessions have been signed out."});
+  }
+if(path==="/api/account/username"&&method==="POST"){
   if(!me)return json({error:"Authentication required."},401);
   const b=await body(req),check=validateUsername(b.username);if(!check.ok)return json({error:check.reason},400);
   const exists=await env.DB.prepare("SELECT id FROM aster_users WHERE username=? COLLATE NOCASE AND id<>?").bind(check.username,me.id).first();
@@ -396,7 +408,20 @@ async function api(req,env,ctx){
   await audit(env,me.id,"GLOBAL_PUSH_SETTING_CHANGED",b.pushEnabled?"enabled":"disabled");
   return json({ok:true,pushEnabled:b.pushEnabled});
  }
- if(path==="/api/admin/users"&&method==="GET"){
+ if(path==="/api/admin/users/password"&&method==="POST"){
+   if(!isAdmin(me))return json({error:"Admin only."},403);
+   if(!await checkRateLimit(env,req,"admin-password-reset",20,3600))return json({error:"Too many password resets. Try again later."},429);
+   const b=await body(req),next=validatePassword(b.password,{minimum:8,maximum:128});
+   if(!b.id)return json({error:"User id required."},400);
+   if(!next.ok)return json({error:next.reason},400);
+   const target=await env.DB.prepare("SELECT id,username FROM aster_users WHERE id=?").bind(b.id).first();
+   if(!target)return json({error:"User not found."},404);
+   await env.DB.prepare("UPDATE aster_users SET password_hash=?,updated_at=? WHERE id=?").bind(await passwordHash(next.password),now(),target.id).run();
+   await env.DB.prepare("DELETE FROM aster_sessions WHERE user_id=?").bind(target.id).run();
+   await audit(env,me.id,"ADMIN_PASSWORD_RESET",target.username);
+   return json({ok:true,message:"Password reset. The user must sign in again."});
+  }
+if(path==="/api/admin/users"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
   const r=await env.DB.prepare("SELECT id,username,role,status,membership_status,membership_expires_at,created_at FROM aster_users ORDER BY created_at DESC LIMIT 200").all();return json({users:r.results||[]});
  }

@@ -8,9 +8,12 @@ Cloudflare Workers + Static Assets + D1. This release provides the application f
    - `OPENAI_API_KEY` — optional AI risk review.
    - `OPENAI_MODEL` — optional model override; default `gpt-4o-mini`.
    - `ADMIN_BOOTSTRAP_KEY` — one-time strong secret for first admin creation.
-   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — optional Telegram notifications.\n   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` — Web Push (generate a matching P-256 VAPID key pair; public key is uncompressed 65-byte base64url, private key is 32-byte base64url scalar; subject should be a mailto: address or HTTPS URL).
+   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — optional Telegram notifications.
+   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` — Web Push (generate a matching P-256 VAPID key pair; public key is uncompressed 65-byte base64url, private key is 32-byte base64url scalar; subject should be a mailto: address or HTTPS URL).
 2. For an existing ASTER database, apply the additive Package 4–6 migration:
-   `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql`\n   Then apply Web Push subscriptions: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql`\n   Then apply delivery monitor tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql`
+   `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql`
+   Then apply Web Push subscriptions: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql`
+   Then apply delivery monitor tables: `npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql`
    For a brand-new database only, initialize with `./schema.sql` instead.
 3. Deploy: `npx wrangler deploy`
 4. Create the first admin once via POST `/api/admin/bootstrap` with `{key,email,password}`; remove the bootstrap secret after use.

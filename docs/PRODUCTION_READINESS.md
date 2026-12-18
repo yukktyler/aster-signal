@@ -1,81 +1,89 @@
 # ASTER SIGNAL — Production Readiness Runbook
 
-This runbook is the required staging gate for Package 10. A green GitHub Actions run validates syntax, unit tests, browser JavaScript syntax, and additive migration behavior. It does **not** prove that Cloudflare secrets, the remote D1 database, external providers, or iPhone push are configured correctly.
+A green GitHub Actions run validates code syntax, unit tests, browser JavaScript syntax, and additive migration behavior. It does not prove that Cloudflare secrets, the remote D1 database, external providers, or iPhone push are configured correctly.
 
-## 1. Before deployment
+## 1. Current Cloudflare audit
 
-- [ ] Confirm the Cloudflare Worker is named `aster-signal`, uses `src/index.js`, and has the `ASSETS` binding pointing to `./public`.
-- [ ] Confirm the D1 binding `DB` points to `aster-signal-production-db`.
-- [ ] Configure secrets through Wrangler; never add secret values to Git:
-  - `MARKET_DATA_API_KEY`
-  - `ADMIN_BOOTSTRAP_KEY` (only until first admin is created; remove afterwards)
-  - `RATE_LIMIT_SECRET` (recommended strong random secret; HMAC protects stored rate-limit identifiers)
-  - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (optional)
-  - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (optional)
-  - `OPENAI_API_KEY` (optional)
-- [ ] Confirm the market-data account supports the symbols and timeframes used by the scanner.\n- [ ] If data is displayed to ASTER customers, confirm a commercial-use market-data license; personal/internal-use plans are not sufficient.\n- [ ] Do not enable streaming until the provider account supports the required business WebSocket access and all three symbols are confirmed.
+Read-only inspection on 2026-12-18 confirmed:
 
-## 2. Existing D1 database migration
+- Worker `aster-signal` is deployed at `https://aster-signal.darayuthhvom.workers.dev/`.
+- GitHub deployment source is `yukktyler/aster-signal`, branch `main`.
+- D1 binding `DB` points to `aster-signal-production-db`; static assets binding is `ASSETS`.
+- Cron is `*/5 * * * *`.
+- Only the secret name `OWNER_SETUP_SECRET` was visible as configured; no secret values were viewed.
+- The legacy D1 tables `users`, `sessions`, `signals`, `notifications`, and `scan_runs` each contained zero rows; `settings` contained seven rows.
+- The current Worker expects the new `aster_*` schema. The legacy schema alone is not sufficient.
 
-Back up the database before applying any production migration. These are additive migrations; do not run a database reset or drop existing tables.
+## 2. Required additive migration sequence
 
-Apply in order:
+**Back up D1 before applying any production migration.** Do not drop, rename, truncate, or reset legacy tables.
+
+Apply all migrations in order:
 
 ```bash
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0001_core_legacy_bridge.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql
 ```
 
-Verify expected tables exist before deploying: `aster_market_frames`, `aster_notifications`, `aster_push_subscriptions`, `aster_notification_preferences`, `aster_delivery_logs`, and `aster_rate_limits`.
+Migration 0001 creates the missing core `aster_*` tables and copies legacy key/value settings into `aster_settings`. Legacy tables remain unchanged. The current audit found no legacy user, session, signal, notification, or scan-run rows to convert. Do not run `schema.sql` on this existing database; it is intended for a fresh installation.
 
-## 3. Deploy and smoke test
+## 3. Configure Worker secrets
+
+Use Cloudflare's encrypted Worker secret settings or `npx wrangler secret put NAME`. Never add values to Git or frontend code.
+
+Required for market scanning:
+- `MARKET_DATA_API_KEY`
+
+Required before creating the first administrator:
+- `ADMIN_BOOTSTRAP_KEY` — temporary strong secret. The existing `OWNER_SETUP_SECRET` is a different name and is not read as a fallback by this Worker.
+
+Recommended:
+- `RATE_LIMIT_SECRET`
+
+Optional:
+- `OPENAI_API_KEY` (AI risk review)
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+
+Never ask the user to paste secret values into chat. Use the Cloudflare dashboard or Wrangler's secure prompt.
+
+## 4. Deploy
+
+After migrations and required secrets are configured:
 
 ```bash
 npx wrangler deploy
 ```
 
-- [ ] `GET /api/health` reports database connected.
-- [ ] Create the first admin once using `POST /api/admin/bootstrap`; then remove `ADMIN_BOOTSTRAP_KEY`.
-- [ ] Admin login succeeds; invalid password fails without revealing whether an email exists.
-- [ ] Registration enforces valid email and 10–128 character passwords.
-- [ ] Cross-origin mutation attempts are rejected.
-- [ ] Oversized JSON requests are rejected with HTTP 413.
-- [ ] Repeated login/register/scan attempts receive HTTP 429 at configured thresholds.
-- [ ] Admin-only delivery and account APIs return HTTP 403 to normal users.
-- [ ] Push endpoint validation rejects non-HTTPS, unexpected hosts, credentials, fragments, and nonstandard ports.
-- [ ] A test signal can be published in staging and correctly creates an in-app event.
-- [ ] Telegram and Web Push are tested only after their secrets are configured.
-- [ ] iPhone test: add the PWA to Home Screen, open the installed app, grant permission, then send a test push.
+Create the first admin with `POST /api/admin/bootstrap` using a unique email and a strong password of at least 12 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
 
-## 4. Automated read-only smoke tests
-
-After deploying the Worker, run the HTTP smoke test against its HTTPS Worker URL:
+## 5. Smoke test and D1 diagnostics
 
 ```bash
-node scripts/smoke-test.mjs https://YOUR-WORKER-URL
-```
-
-It checks Worker health and D1 connectivity, public market API response, anonymous access protection, static PWA assets, and baseline security headers. It does not create accounts, change settings, publish signals, or send notifications.
-
-Run read-only D1 diagnostics after all migrations:
-
-```bash
+node scripts/smoke-test.mjs https://aster-signal.darayuthhvom.workers.dev
 npx wrangler d1 execute aster-signal-production-db --remote --file=./scripts/production-check.sql
 ```
 
-Review the required table list, aggregate counts, signal lifecycle totals, 24-hour delivery totals, and foreign-key check output. Do not paste credentials, session cookies, or subscription endpoints into logs or support messages.
+The health endpoint must report `database: "connected"` and `schema: "ready"`. Smoke tests check API health, schema, market API response, anonymous access protection, PWA assets, and security headers. D1 diagnostics are read-only.
 
-## 5. Trading safety checks
+## 6. External integrations
 
-- [ ] Verify fresh candles from the market provider for XAUUSD, BTCUSD, and NAS100 independently.
-- [ ] Confirm provider timestamps, symbol mapping, candle continuity, and higher-timeframe confirmations.
-- [ ] Run forward testing before enabling live trading or using signals with real funds.
-- [ ] Confirm active signal lifecycle transitions and event logs against a known test scenario.
-- [ ] Review API credit usage and Cloudflare Worker execution duration with multiple users.
-- [ ] Do not treat a historical backtest as proof of profitability; fees, slippage, spread, and execution differences must be considered.
+- Confirm Twelve Data coverage and fresh candles for XAUUSD, BTCUSD, and NAS100/NDX. Market scanning remains disabled until `MARKET_DATA_API_KEY` is configured.
+- Confirm commercial market-data rights before displaying data to paying customers.
+- Configure Telegram and VAPID only when those integrations are ready; test each end-to-end.
+- True WebSocket streaming is not enabled. See [STREAMING_AND_LICENSE.md](STREAMING_AND_LICENSE.md).
+- ABA KHQR/PayWay requires valid merchant credentials and verified server callbacks before activation.
 
-## 6. Rollback
+## 7. Trading safety
 
-If smoke tests fail, roll back the Worker deployment to the previous known-good version. Do not drop or truncate D1 tables. The Package 10 migration can remain in place because it only adds the rate-limit table and index; preserve existing data during any remediation.
+- Forward-test before relying on signals with real funds.
+- Verify candle timestamps, continuity, higher-timeframe confirmation, and signal lifecycle transitions.
+- Historical backtests exclude fees/slippage and do not prove profitability.
+- Never force weak setups to reach a target daily signal count.
+
+## 8. Rollback
+
+If a smoke test fails, roll back the Worker to the previous known-good deployment. Keep all D1 tables and rows intact. The migrations are additive; do not attempt rollback by dropping tables.

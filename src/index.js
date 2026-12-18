@@ -27,7 +27,7 @@ const body = async r => {
 };
 async function checkRateLimit(env,req,route,limit,windowSeconds){
  const ip=req.headers.get("cf-connecting-ip")||"unknown";
- const secret=env.RATE_LIMIT_SECRET||env.ADMIN_BOOTSTRAP_KEY;
+ const secret=env.RATE_LIMIT_SECRET||env.ADMIN_BOOTSTRAP_KEY||env.OWNER_SETUP_SECRET;
  let keyHash;
  if(secret){const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);keyHash=hex(await crypto.subtle.sign("HMAC",key,enc.encode(route+":"+ip)))}
  else keyHash=await digest("aster-rate-limit:"+route+":"+ip);
@@ -205,7 +205,7 @@ async function api(req,env,ctx){
    await env.DB.prepare("SELECT 1 FROM aster_market_cache LIMIT 1").first();
    await env.DB.prepare("SELECT 1 FROM aster_scan_runs LIMIT 1").first();
   }catch(e){db="error";schema="missing_core_tables"}
-  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:db==="connected"&&!!env.MARKET_DATA_API_KEY?"scheduled":"disabled_missing_provider_or_schema",timestamp:now()});
+  return json({name:"ASTER SIGNAL",version:VERSION,status:"online",database:db,schema,marketData:!!env.MARKET_DATA_API_KEY,marketFeedMode:"scheduled-cache",streaming:false,ai:!!env.OPENAI_API_KEY,scanner:db!=="connected"?"disabled_missing_schema":!env.MARKET_DATA_API_KEY?"disabled_missing_provider":"scheduled",timestamp:now()});
  }
  if(path==="/api/auth/register"&&method==="POST"){
   if(!await checkRateLimit(env,req,"register",5,3600))return json({error:"Too many registration attempts. Try again later."},429);

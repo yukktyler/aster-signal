@@ -231,6 +231,12 @@ async function api(req,env,ctx){
   await env.DB.prepare("INSERT INTO aster_push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at").bind(id(),me.id,endpoint,p256dh,auth,now(),now()).run();
   return json({ok:true,enabled:true});
  }
+ if(path==="/api/push/test"&&method==="POST"){
+  const result=await sendPushToUser(env,me.id,"ASTER SIGNAL · Test notification","Push notifications are connected successfully.","aster-test-"+me.id);
+  if(result.skipped)return json({error:result.reason},503);
+  if(!result.sent)return json({error:"No push notification was delivered.",delivery:result},502);
+  return json({ok:true,delivery:result});
+ }
  if(path==="/api/push/unsubscribe"&&method==="POST"){
   const b=await body(req),endpoint=String(b.endpoint||"");
   if(!endpoint)return json({error:"Push endpoint is required."},400);

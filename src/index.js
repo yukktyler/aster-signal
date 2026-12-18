@@ -180,7 +180,7 @@ async function handleApi(request, env) {
     const allowed = new Set(["registration_trial_days", "min_confidence", "scan_interval_seconds", "registration_enabled"]);
     const entries = Object.entries(body.settings || {});
     if (!entries.length || entries.some(([k, v]) => !allowed.has(k) ||
-      (k === "registration_enabled" ? typeof v !== "boolean" : !/^\\d+$/.test(String(v)))))
+      (k === "registration_enabled" ? typeof v !== "boolean" : !/^\d+$/.test(String(v)))))
       return json({ error: "Invalid settings." }, 400);
     for (const [key, value] of entries) {
       if (key === "registration_enabled") {

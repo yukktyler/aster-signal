@@ -15,7 +15,7 @@ The existing Cloudflare D1 database was inspected before rollout. It contains th
 
 **Keep the legacy tables. Do not drop, rename, truncate, or reset them.** Migration `0001_core_legacy_bridge.sql` creates the new `aster_*` core tables and copies legacy key/value settings into `aster_settings` with `INSERT OR IGNORE`. The legacy `settings` table remains intact. Migrations `0002`–`0005` add the feature tables used by the current Worker.
 
-Back up D1 before applying the migrations. Run all five files in this exact order:
+Back up D1 before applying the migrations. Run the six files in this exact order:
 
 ```bash
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0001_core_legacy_bridge.sql
@@ -23,9 +23,10 @@ npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql
 npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0006_username_auth.sql
 ```
 
-The migrations are additive and idempotent. Do not run `schema.sql` on the existing production database; it is for a fresh database only.
+Migrations `0001`–`0005` are additive and safe to rerun. Migration `0006` adds the username column with `ALTER TABLE`; apply it **exactly once** after confirming the column does not already exist. It backfills unique usernames for existing accounts and does not change passwords, sessions, emails, or membership records. Do not run `schema.sql` on the existing production database; it is for a fresh database only.
 
 ## Cloudflare Worker secrets
 
@@ -53,7 +54,7 @@ After the database migrations and secrets are configured:
 npx wrangler deploy
 ```
 
-Create the first admin exactly once with `POST /api/admin/bootstrap` and JSON body `{ "key": "...", "email": "...", "password": "..." }`. Use a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` after the first admin has been created. Then sign in through the app.
+Create the first admin exactly once with `POST /api/admin/bootstrap` and JSON body `{ "key": "...", "username": "owner_name", "email": "...", "password": "..." }`. Username must be 3–24 lowercase letters, numbers, or underscores after normalization. Use a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` after the first admin has been created. Then sign in through the app.
 
 ## Verify the production release
 

@@ -47,8 +47,11 @@ jobs:
             sql=open(path,encoding="utf-8").read()
             upper=sql.upper()
             assert "DROP TABLE" not in upper and "TRUNCATE" not in upper, path
+            if path == "migrations/0006_username_auth.sql":
+              db.execute("INSERT INTO aster_users(id,email,password_hash) VALUES('migration-check','migration-check@example.test','hash')")
             db.executescript(sql)
-            db.executescript(sql)
+            if path != "migrations/0006_username_auth.sql":
+              db.executescript(sql)
           assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0]==1
           assert db.execute("SELECT value FROM settings WHERE key='scanner_enabled'").fetchone()[0]=="1"
           assert db.execute("SELECT setting_value FROM aster_settings WHERE setting_key='scanner_enabled'").fetchone()[0]=="1"

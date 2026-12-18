@@ -107,7 +107,7 @@ async function runScan(env,source="manual"){
   return {runId,status,outcomes};
  }catch(e){await env.DB.prepare("UPDATE aster_scan_runs SET status='ERROR',summary=?,finished_at=? WHERE id=?").bind(e.message,now(),runId).run();throw e}
 }
-function ctxWait(env,p){if(env.__ctx?.waitUntil)env.__ctx.waitUntil(p.catch(()=>{}));}
+async function sendTelegram(env,text){if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return;try{await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text}),signal:AbortSignal.timeout(8000)})}catch(e){console.log("Telegram delivery failed",e.message)}}
 async function trackSignals(env){
  const active=await env.DB.prepare("SELECT * FROM aster_signals WHERE status IN ('ACTIVE','TP1 HIT','TP2 HIT')").all();
  for(const s of active.results||[]){

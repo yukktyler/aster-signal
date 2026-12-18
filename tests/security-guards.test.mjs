@@ -9,7 +9,8 @@ test("normalizes valid email and accepts a strong password",()=>{
 test("rejects malformed or oversized credentials",()=>{
  assert.equal(validateCredentials("not-an-email","long-enough-password").ok,false);
  assert.equal(validateCredentials("a@b.co","x".repeat(129)).ok,false);
- assert.equal(validateCredentials("a@b.co","short").ok,false);
+ assert.equal(validateCredentials("a@b.co","1234567").ok,false);
+ assert.equal(validateCredentials("a@b.co","12345678").ok,true);
 });
 test("accepts only exact HTTPS push service hosts",()=>{
  assert.equal(validatePushEndpoint("https://fcm.googleapis.com/fcm/send/test"),true);

@@ -39,6 +39,7 @@ jobs:
           echo "Cloudflare credentials are configured."
 
       - name: Confirm production backup and migration authorization
+        id: migration
         env:
           CONFIRMED: ${{ inputs.confirm_tp4_tp5_migration }}
         run: |
@@ -46,6 +47,7 @@ jobs:
             echo "::error::Production backup confirmation and migration authorization are required."
             exit 1
           fi
+          echo "confirmed=true" >> "$GITHUB_OUTPUT"
 
       - name: Install Wrangler
         run: npm install --no-save wrangler@4

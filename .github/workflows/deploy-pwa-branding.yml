@@ -6,11 +6,9 @@ on:
     paths:
       - "public/manifest.webmanifest"
       - "public/sw.js"
+      - "public/index.html"
       - "public/aster-mark.svg"
       - "public/aster-mask.svg"
-      - "public/aster-icon-192.png"
-      - "public/aster-icon-512.png"
-      - "public/apple-touch-icon.png"
       - ".github/workflows/deploy-pwa-branding.yml"
 
 permissions:
@@ -26,19 +24,38 @@ jobs:
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
+      - name: Generate all PWA PNG icons from the website logo
+        run: |
+          npm init -y
+          npm install --no-save sharp
+          node --input-type=module <<'NODE'
+          import sharp from 'sharp';
+          const logo = 'public/aster-mark.svg';
+          const mask = 'public/aster-mask.svg';
+          await sharp(logo).resize(192,192).png().toFile('public/aster-icon-192.png');
+          await sharp(logo).resize(512,512).png().toFile('public/aster-icon-512.png');
+          await sharp(mask).resize(512,512).png().toFile('public/aster-mask-512.png');
+          await sharp(logo).resize(180,180).png().toFile('public/apple-touch-icon.png');
+          console.log('Generated 192, 512, maskable 512 and Apple 180 icons from ASTER SVG brand assets.');
+          NODE
       - name: Deploy PWA branding assets to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --config wrangler.toml
-      - name: Verify production branding routes
+      - name: Verify production branding routes and manifest
         run: |
           set -euo pipefail
-          for path in /manifest.webmanifest /aster-mark.svg /sw.js /apple-touch-icon.png; do
+          for path in /manifest.webmanifest /aster-mark.svg /aster-icon-192.png /aster-icon-512.png /aster-mask-512.png /apple-touch-icon.png /sw.js; do
             code=$(curl -sS -o /dev/null -w "%{http_code}" "https://aster-signal.astersignal.workers.dev$path")
             test "$code" = "200" || { echo "Failed: $path returned HTTP $code"; exit 1; }
             echo "PASS $path"
           done
-          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest | grep -q 'aster-mark.svg'
-          echo "PASS PWA manifest references the website logo."
+          manifest=$(curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest)
+          echo "$manifest" | grep -q 'aster-icon-192.png'
+          echo "$manifest" | grep -q 'aster-icon-512.png'
+          echo "$manifest" | grep -q 'aster-mask-512.png'
+          sw=$(curl -fsS https://aster-signal.astersignal.workers.dev/sw.js)
+          echo "$sw" | grep -q 'aster-icon-192.png'
+          echo "PASS PWA manifest, push icon and service-worker cache."

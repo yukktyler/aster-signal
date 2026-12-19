@@ -65,11 +65,9 @@ Never ask the user to paste secret values into chat. Use the Cloudflare dashboar
 
 ## 4. Deploy
 
-After migrations and required secrets are configured:
+After migrations and required secrets are configured, use the GitHub Actions **Deploy ASTER SIGNAL to Cloudflare** workflow manually. Set `confirm_tp4_tp5_migration=true` only after backing up production D1 and verifying that migration 0007 was applied exactly once (or that all four columns are already present and reconciled). The workflow intentionally does not deploy on a push to `main`; a merge cannot silently deploy code that expects TP4/TP5 columns.
 
-```bash
-npx wrangler deploy
-```
+This confirmation is an operator attestation, not an automatic database inspection. If the production schema is uncertain or partially migrated, leave it false and reconcile the database first. After confirmation, the workflow deploys and runs the production smoke test.
 
 Create the first admin with `POST /api/admin/bootstrap` using a unique username (3–24 letters, numbers, or underscores), email, and a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
 

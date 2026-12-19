@@ -12,4 +12,7 @@ assert.match(html, /id="password"/, "Password login field required");
 assert.match(html, /id="passwordForm"/, "Self-service password change required");
 assert.match(html, /data-reset-password/, "Admin password reset UI required");
 assert.match(html, /id="drawerNav"/, "Drawer navigation required");
+assert.doesNotMatch(html, /<option>NAS100<\/option>/i, "Unverified instruments must not be selectable");
+assert.match(html, /Scheduled provider snapshots/, "Market data must be described as scheduled cache, not streaming");
+assert.match(readFileSync("public/sw.js", "utf8"), /aster-shell-v6/, "PWA shell cache must be versioned for this UI release");
 console.log("Menu-only, username/password, password recovery, and unique-ID UI contract passed.");

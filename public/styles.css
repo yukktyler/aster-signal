@@ -214,3 +214,36 @@ main,.main-content,.content,.page-content{max-width:none}
  .recovery-wrap{padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
  .recovery-card{width:100%;max-width:none;min-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:24px;display:flex;flex-direction:column;justify-content:center}
 }
+
+
+/* Full-screen layout overrides for the actual ASTER markup */
+#auth.auth{width:100%;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:0;display:grid;place-items:stretch}
+#auth .authbox{width:100%;max-width:none;min-height:100vh;min-height:100dvh;box-sizing:border-box;border:0;border-radius:0;padding:clamp(24px,5vw,72px);display:flex;flex-direction:column;justify-content:center}
+#auth .authbox>*{width:min(100%,520px);margin-left:auto;margin-right:auto}
+#auth .authbox .brand{margin-bottom:clamp(28px,5vh,56px)}
+#auth .authbox h1{margin-top:0}
+#auth .authbox form{width:min(100%,520px)}
+#app.layout{width:100%;max-width:none;min-height:100vh;min-height:100dvh}
+#app .main{width:100%;max-width:none;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:0 clamp(16px,3.2vw,48px) calc(40px + env(safe-area-inset-bottom))}
+#app .top{margin:0 calc(clamp(16px,3.2vw,48px)*-1);padding:0 clamp(16px,3.2vw,48px)}
+#app .page-heading{padding-top:clamp(25px,4vh,44px)}
+#app .page{width:100%}
+#app .page>.card,#app .page>.grid,#app .page>.welcome,#app .page>.notice{max-width:none}
+#app .drawer{padding-top:calc(18px + env(safe-area-inset-top));padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+#app .drawer-bottom{padding-bottom:env(safe-area-inset-bottom)}
+.recovery-wrap{width:100%;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:0;display:block}
+.recovery-card{width:100%;max-width:none;min-height:100vh;min-height:100dvh;box-sizing:border-box;border:0;border-radius:0;padding:clamp(24px,5vw,72px);display:flex;flex-direction:column;justify-content:center}
+.recovery-card>*{width:min(100%,720px);margin-left:auto;margin-right:auto}
+.recovery-card .recovery-form{width:min(100%,720px)}
+@media(min-width:900px){
+ #auth .authbox{align-items:center}
+ #auth .authbox>*{width:min(100%,560px)}
+ #auth .authbox form{width:min(100%,560px)}
+ .recovery-card{align-items:center}
+}
+@media(max-width:600px){
+ #auth .authbox{padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom))}
+ #app .main{padding-left:15px;padding-right:15px}
+ #app .top{margin-left:-15px;margin-right:-15px;padding-left:15px;padding-right:15px}
+ .recovery-card{padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom))}
+}

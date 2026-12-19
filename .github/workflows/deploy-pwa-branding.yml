@@ -27,7 +27,7 @@ jobs:
       - name: Generate versioned PWA icons from the website logo
         run: |
           npm init -y
-          npm install --no-save sharp
+          npm install --no-save sharp wrangler@4
           node --input-type=module <<'NODE'
           import sharp from 'sharp';
           await sharp('public/aster-mark.svg').resize(180,180).png().toFile('public/aster-app-icon-v3-180.png');
@@ -39,11 +39,10 @@ jobs:
       - name: Ensure generated PNG icons are included in deployment
         run: git add -f public/aster-app-icon-v3-180.png public/aster-app-icon-v3-192.png public/aster-app-icon-v3-512.png public/aster-app-mask-v3-512.png
       - name: Deploy PWA branding assets to Cloudflare
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.toml
       - name: Verify production branding routes and manifest
         run: |
           set -euo pipefail

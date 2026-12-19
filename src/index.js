@@ -267,6 +267,10 @@ if(path==="/api/account/username"&&method==="POST"){
   await audit(env,me.id,"USERNAME_UPDATED",check.username);
   return json({ok:true,user:{...me,username:check.username}});
  }
+ if(path==="/api/admin/status"&&method==="GET"){
+  const admins=await env.DB.prepare("SELECT COUNT(*) AS total FROM aster_users WHERE role='admin'").first();
+  return json({adminExists:Number(admins?.total||0)>0,bootstrapConfigured:!!(env.ADMIN_BOOTSTRAP_KEY||env.OWNER_SETUP_SECRET),recoveryConfigured:!!(env.ADMIN_RECOVERY_SECRET&&String(env.ADMIN_RECOVERY_SECRET).length>=32)});
+ }
  if(path==="/api/admin/recover"&&method==="POST"){
   if(!env.ADMIN_RECOVERY_SECRET||String(env.ADMIN_RECOVERY_SECRET).length<32)return json({error:"Admin recovery is not configured."},503);
   if(!await checkRateLimit(env,req,"admin-recovery",5,3600))return json({error:"Too many recovery attempts. Try again later."},429);

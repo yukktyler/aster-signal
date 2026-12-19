@@ -82,8 +82,8 @@ async function marketSnapshot(env,symbol,interval="15min",outputsize=240){
  const res=await fetch(url,{signal:AbortSignal.timeout(12000)});const data=await res.json();
  if(!res.ok||data.status==="error"||!Array.isArray(data.values)||data.values.length<(interval==="15min"?210:55))throw new Error(data.message||"Insufficient market candles");
  const candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close,volume:+(v.volume||0)}));
- const intervalMs=interval==="15min"?15*60*1000:interval==="1h"?60*60*1000:4*60*60*1000;
- const maxAgeMs=interval==="15min"?50*60*1000:interval==="1h"?3*60*60*1000:12*60*60*1000;
+ const intervalMs={"15min":15*60*1000,"30min":30*60*1000,"1h":60*60*1000,"4h":4*60*60*1000}[interval]||15*60*1000;
+ const maxAgeMs={"15min":50*60*1000,"30min":90*60*1000,"1h":3*60*60*1000,"4h":12*60*60*1000}[interval]||50*60*1000;
  const quality=validateCandles(candles,{intervalMs,maxAgeMs,minCount:interval==="15min"?210:55});
  if(!quality.ok)throw new Error("Market data rejected: "+quality.reason+(quality.index!==undefined?" at candle "+quality.index:""));
  const last=candles.at(-1),prev=candles.at(-2);
@@ -147,23 +147,23 @@ async function runScan(env,source="manual"){
   for(const symbol of SYMBOLS){
    try{
     const snap=await marketSnapshot(env,symbol);await saveSnapshot(env,snap);
-    const frames=await Promise.all([marketSnapshot(env,symbol,"1h",120),marketSnapshot(env,symbol,"4h",120)]);
-    const h1=frames[0],h4=frames[1];await Promise.all([saveFrame(env,h1,"1h"),saveFrame(env,h4,"4h")]);
-    const a=analyzeTradingSetup(snap);const h1Bias=trendBias(h1.candles),h4Bias=trendBias(h4.candles);
-    a.multiTimeframe={"15m":a.direction||"MIXED","1h":h1Bias,"4h":h4Bias};
-    a.diagnostics=[...(a.diagnostics||[]),{name:"1h trend confirmation",status:h1Bias===a.direction?"PASS":"WAIT"},{name:"4h trend confirmation",status:h4Bias===a.direction?"PASS":"WAIT"}];
-    if(a.valid&&h1Bias===a.direction&&h4Bias===a.direction){a.score=Math.min(100,a.score+15);a.reason+=" Higher-timeframe 1h and 4h trend alignment confirmed."}else if(a.valid){a.valid=false;a.reason+=" Rejected: 1h/4h trend confirmation is not aligned."}
+    const frames=await Promise.all([marketSnapshot(env,symbol,"30min",120),marketSnapshot(env,symbol,"1h",120),marketSnapshot(env,symbol,"4h",120)]);
+    const m30=frames[0],h1=frames[1],h4=frames[2];await Promise.all([saveFrame(env,m30,"30m"),saveFrame(env,h1,"1h"),saveFrame(env,h4,"4h")]);
+    const a=analyzeTradingSetup(snap);const m30Bias=trendBias(m30.candles),h1Bias=trendBias(h1.candles),h4Bias=trendBias(h4.candles);
+    a.multiTimeframe={"15m":a.direction||"MIXED","30m":m30Bias,"1h":h1Bias,"4h":h4Bias};
+    a.diagnostics=[...(a.diagnostics||[]),{name:"30m trend confirmation",status:m30Bias===a.direction?"PASS":"WAIT"},{name:"1h trend confirmation",status:h1Bias===a.direction?"PASS":"WAIT"},{name:"4h trend confirmation",status:h4Bias===a.direction?"PASS":"WAIT"}];
+    if(a.valid&&[m30Bias,h1Bias,h4Bias].every(b=>b===a.direction)){a.score=Math.min(100,a.score+20);a.reason+=" Higher-timeframe 30m, 1h and 4h trend alignment confirmed."}else if(a.valid){a.valid=false;a.reason+=" Rejected: 30m/1h/4h trend confirmation is not fully aligned."}
     if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
-    const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND status IN ('ACTIVE','TP1 HIT','TP2 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
+    const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
     if(dupe){outcomes.push({symbol,status:"SKIPPED_DUPLICATE"});continue}
     const review=await aiReview(env,symbol,a);if(!review.approved){outcomes.push({symbol,status:"REJECTED_BY_REVIEW",reason:review.reason});continue}
     const sid=id(),expiry=new Date(Date.now()+6*60*60*1000).toISOString();
-    await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)")
-     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward,multiTimeframe:a.multiTimeframe}),a.entry,snap.price,expiry).run();
+    await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)")
+     .bind(sid,symbol,a.direction,"15m",a.entry,a.sl,a.tp1,a.tp2,a.tp3,a.tp4,a.tp5,a.grade,a.score,a.reason,JSON.stringify({indicators:a.indicators,diagnostics:a.diagnostics,review,timeframe:a.timeframe,riskReward:a.riskReward,targetR:a.targetR,multiTimeframe:a.multiTimeframe}),a.entry,snap.price,expiry).run();
     await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",snap.price).run();
     const deliveries=await Promise.allSettled([
-     notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3),
-     sendTelegramTracked(env,"NEW_SIGNAL",`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nGrade: ${a.grade}`)
+     notifyUsers(env,"NEW_SIGNAL","New "+a.direction+" setup · "+symbol,"Entry "+a.entry+" · SL "+a.sl+" · TP1 "+a.tp1+" · TP2 "+a.tp2+" · TP3 "+a.tp3+" · TP4 "+a.tp4+" · TP5 "+a.tp5),
+     sendTelegramTracked(env,"NEW_SIGNAL",`ASTER SIGNAL · ${symbol} ${a.direction}\nEntry: ${a.entry}\nSL: ${a.sl}\nTP1: ${a.tp1}\nTP2: ${a.tp2}\nTP3: ${a.tp3}\nTP4: ${a.tp4}\nTP5: ${a.tp5}\nGrade: ${a.grade}`)
     ]);
     const deliveryErrors=deliveries.filter(x=>x.status==="rejected").map(x=>x.reason?.message||"delivery failed");
     if(deliveryErrors.length)console.error("Signal published but notification delivery had errors",symbol,deliveryErrors);
@@ -183,20 +183,24 @@ async function sendTelegram(env,text){
  return {sent:true};
 }
 async function trackSignals(env){
- const active=await env.DB.prepare("SELECT * FROM aster_signals WHERE status IN ('ACTIVE','TP1 HIT','TP2 HIT')").all();
+ const active=await env.DB.prepare("SELECT * FROM aster_signals WHERE status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT')").all();
  for(const s of active.results||[]){
   try{
    const snap=await marketSnapshot(env,s.symbol);await saveSnapshot(env,snap);const p=snap.price;
    const hit=(s.direction==="BUY"?p<=s.stop_loss:p>=s.stop_loss);
    const target=(n)=>s.direction==="BUY"?p>=s["tp"+n]:p<=s["tp"+n];
    let status=s.status,updates=[];
+   const hitTargets=[1,2,3,4,5].filter(n=>s["tp"+n]!=null&&target(n));
    if(hit){status="STOP LOSS";updates.push("STOP_LOSS")}
-   else if(target(3)){status="TP3 HIT";if(!s.tp1_hit_at)updates.push("TP1_HIT");if(!s.tp2_hit_at)updates.push("TP2_HIT");if(!s.tp3_hit_at)updates.push("TP3_HIT")}
-   else if(target(2)){status="TP2 HIT";if(!s.tp1_hit_at)updates.push("TP1_HIT");if(!s.tp2_hit_at)updates.push("TP2_HIT")}
-   else if(target(1)&&!s.tp1_hit_at){status="TP1 HIT";updates.push("TP1_HIT")}
-   if(new Date(s.expires_at)<new Date()&&status!=="TP3 HIT"&&status!=="STOP LOSS"){status="EXPIRED";updates.push("EXPIRED")}
-   await env.DB.prepare("UPDATE aster_signals SET status=?,last_price=?,tp1_hit_at=CASE WHEN ?='TP1_HIT' THEN ? ELSE tp1_hit_at END,tp2_hit_at=CASE WHEN ?='TP2_HIT' THEN ? ELSE tp2_hit_at END,tp3_hit_at=CASE WHEN ?='TP3 HIT' THEN ? ELSE tp3_hit_at END,closed_at=CASE WHEN ? IN ('TP3 HIT','STOP LOSS','EXPIRED') THEN ? ELSE closed_at END WHERE id=?")
-   .bind(status,p,updates.includes("TP1_HIT")?"TP1_HIT":"",now(),updates.includes("TP2_HIT")?"TP2_HIT":"",now(),status==="TP3 HIT"?"TP3 HIT":"",now(),status,now(),s.id).run();
+   else if(hitTargets.length){
+    const highest=Math.max(...hitTargets);
+    for(let n=1;n<=highest;n++)if(!s["tp"+n+"_hit_at"])updates.push("TP"+n+"_HIT");
+    status="TP"+highest+" HIT";
+   }
+   const terminal=status==="TP5 HIT"||status==="STOP LOSS"||status==="EXPIRED";
+   if(new Date(s.expires_at)<new Date()&&!terminal){status="EXPIRED";updates.push("EXPIRED")}
+   await env.DB.prepare("UPDATE aster_signals SET status=?,last_price=?,tp1_hit_at=CASE WHEN ? THEN COALESCE(tp1_hit_at,?) ELSE tp1_hit_at END,tp2_hit_at=CASE WHEN ? THEN COALESCE(tp2_hit_at,?) ELSE tp2_hit_at END,tp3_hit_at=CASE WHEN ? THEN COALESCE(tp3_hit_at,?) ELSE tp3_hit_at END,tp4_hit_at=CASE WHEN ? THEN COALESCE(tp4_hit_at,?) ELSE tp4_hit_at END,tp5_hit_at=CASE WHEN ? THEN COALESCE(tp5_hit_at,?) ELSE tp5_hit_at END,closed_at=CASE WHEN ? THEN COALESCE(closed_at,?) ELSE closed_at END WHERE id=?")
+   .bind(status,p,updates.includes("TP1_HIT"),now(),updates.includes("TP2_HIT"),now(),updates.includes("TP3_HIT"),now(),updates.includes("TP4_HIT"),now(),updates.includes("TP5_HIT"),now(),terminal,now(),s.id).run();
    for(const ev of updates){await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),s.id,ev,p).run();const title=s.symbol+" · "+ev.replaceAll("_"," ");const message="Price "+p+" · Signal "+s.id;await Promise.allSettled([notifyUsers(env,ev,title,message),sendTelegramTracked(env,ev,"ASTER SIGNAL · "+title+"\nPrice: "+p+"\nSignal: "+s.id)])}
   }catch(e){console.log("Tracker error",s.id,e.message)}
  }
@@ -381,7 +385,7 @@ if(path==="/api/account/username"&&method==="POST"){
   if(!me)return json({error:"Authentication required."},401);const b=await body(req);if(b.all){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(now(),me.id).run()}else if(b.id){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE id=? AND user_id=?").bind(now(),b.id,me.id).run()}else return json({error:"Notification id or all=true is required."},400);return json({ok:true});
  }
  if(path==="/api/signals"&&method==="GET"){
-  const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
+  const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,tp1_hit_at,tp2_hit_at,tp3_hit_at,tp4_hit_at,tp5_hit_at,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
   const r=status?await env.DB.prepare(sql).bind(status).all():await env.DB.prepare(sql).all();return json({signals:r.results||[]});
  }
  if(path==="/api/scan"&&method==="POST"){
@@ -481,13 +485,13 @@ if(path==="/api/admin/users"&&method==="POST"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
   if(!await checkRateLimit(env,req,"admin-publish-signal",20,3600))return json({error:"Too many manual signal publications. Try again later."},429);
   const b=await body(req),symbol=String(b.symbol||"");if(!SYMBOLS.includes(symbol)||!["BUY","SELL"].includes(b.direction))return json({error:"Invalid symbol or direction."},400);
-  const nums=["entry","stop_loss","tp1","tp2","tp3"].map(k=>Number(b[k]));if(nums.some(x=>!Number.isFinite(x)||x<=0))return json({error:"All prices must be positive numbers."},400);
-  const [entry,sl,t1,t2,t3]=nums;if((b.direction==="BUY"&&!(sl<entry&&entry<t1&&t1<t2&&t2<t3))||(b.direction==="SELL"&&!(sl>entry&&entry>t1&&t1>t2&&t2>t3)))return json({error:"Price levels are inconsistent with direction."},400);
-  const sid=id();await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)").bind(sid,symbol,b.direction,String(b.timeframe||"15m"),entry,sl,t1,t2,t3,String(b.grade||"MANUAL"),Math.min(100,Math.max(0,Number(b.confidence)||0)),String(b.rationale||"Admin published").slice(0,1200),"{}",entry,entry,new Date(Date.now()+6*3600000).toISOString()).run();
+  const nums=["entry","stop_loss","tp1","tp2","tp3","tp4","tp5"].map(k=>Number(b[k]));if(nums.some(x=>!Number.isFinite(x)||x<=0))return json({error:"Entry, SL and TP1-TP5 must all be positive numbers."},400);
+  const [entry,sl,t1,t2,t3,t4,t5]=nums;if((b.direction==="BUY"&&!(sl<entry&&entry<t1&&t1<t2&&t2<t3&&t3<t4&&t4<t5))||(b.direction==="SELL"&&!(sl>entry&&entry>t1&&t1>t2&&t2>t3&&t3>t4&&t4>t5)))return json({error:"Price levels are inconsistent with direction."},400);
+  const sid=id();await env.DB.prepare("INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,status,grade,confidence,rationale,analysis_json,entry_price,last_price,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?,?,?,?,?,?)").bind(sid,symbol,b.direction,String(b.timeframe||"15m"),entry,sl,t1,t2,t3,t4,t5,String(b.grade||"MANUAL"),Math.min(100,Math.max(0,Number(b.confidence)||0)),String(b.rationale||"Admin published").slice(0,1200),"{}",entry,entry,new Date(Date.now()+6*3600000).toISOString()).run();
   await env.DB.prepare("INSERT INTO aster_signal_events(id,signal_id,event_type,price) VALUES(?,?,?,?)").bind(id(),sid,"PUBLISHED",entry).run();
   const delivery=await Promise.allSettled([
-   notifyUsers(env,"NEW_SIGNAL","New "+b.direction+" setup - "+symbol,"Entry "+entry+" / SL "+sl+" / TP1 "+t1+" / TP2 "+t2+" / TP3 "+t3),
-   sendTelegramTracked(env,"NEW_SIGNAL","ASTER SIGNAL - "+symbol+" "+b.direction+"\nEntry: "+entry+"\nSL: "+sl+"\nTP1: "+t1+"\nTP2: "+t2+"\nTP3: "+t3+"\nGrade: MANUAL")
+   notifyUsers(env,"NEW_SIGNAL","New "+b.direction+" setup - "+symbol,"Entry "+entry+" / SL "+sl+" / TP1 "+t1+" / TP2 "+t2+" / TP3 "+t3+" / TP4 "+t4+" / TP5 "+t5),
+   sendTelegramTracked(env,"NEW_SIGNAL","ASTER SIGNAL - "+symbol+" "+b.direction+"\nEntry: "+entry+"\nSL: "+sl+"\nTP1: "+t1+"\nTP2: "+t2+"\nTP3: "+t3+"\nTP4: "+t4+"\nTP5: "+t5+"\nGrade: MANUAL")
   ]);
   await audit(env,me.id,"SIGNAL_CREATED",sid);
   return json({ok:true,id:sid,notificationDelivery:delivery.every(x=>x.status==="fulfilled")?"OK":"PARTIAL"},201);

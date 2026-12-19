@@ -1,0 +1,44 @@
+name: Deploy ASTER PWA branding
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "public/manifest.webmanifest"
+      - "public/sw.js"
+      - "public/aster-mark.svg"
+      - "public/aster-mask.svg"
+      - "public/aster-icon-192.png"
+      - "public/aster-icon-512.png"
+      - "public/apple-touch-icon.png"
+      - ".github/workflows/deploy-pwa-branding.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aster-signal-pwa-branding
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+      - name: Deploy PWA branding assets to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.toml
+      - name: Verify production branding routes
+        run: |
+          set -euo pipefail
+          for path in /manifest.webmanifest /aster-mark.svg /sw.js /apple-touch-icon.png; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" "https://aster-signal.astersignal.workers.dev$path")
+            test "$code" = "200" || { echo "Failed: $path returned HTTP $code"; exit 1; }
+            echo "PASS $path"
+          done
+          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest | grep -q 'aster-mark.svg'
+          echo "PASS PWA manifest references the website logo."

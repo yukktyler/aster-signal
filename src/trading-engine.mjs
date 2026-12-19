@@ -1,3 +1,5 @@
+import { analyzeIctSmcStructure } from "./ict-smc-analysis.mjs";
+
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 const ok = Number.isFinite;
 
@@ -46,6 +48,7 @@ export function analyzeTradingSetup(snapshot) {
   }
 
   const current = candles.at(-1), previous = candles.at(-2);
+  const ictSmc = analyzeIctSmcStructure(candles, { lookback: 60 });
   const e20 = ema(closes, 20), e50 = ema(closes, 50), e200 = ema(closes, 200);
   const momentum = rsi(closes), volatility = atr(candles);
   const range = candles.slice(-21, -1);
@@ -81,13 +84,17 @@ export function analyzeTradingSetup(snapshot) {
 
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0], buy = best.side === "BUY";
-  const diagnostics = best.checks.map(([name, passed]) => ({ name, status: passed ? "PASS" : "WAIT" }));
+  const diagnostics = [
+    ...best.checks.map(([name, passed]) => ({ name, status: passed ? "PASS" : "WAIT" })),
+    ...ictSmc.diagnostics.map(item => ({ ...item, name: "ICT/SMC · " + item.name }))
+  ];
   const confirmed = best.checks.filter(x => x[1]).map(x => x[0]).join(", ");
   const missing = best.checks.filter(x => !x[1]).map(x => x[0]).join(", ");
   const indicators = {
     ema20: e20, ema50: e50, ema200: e200, rsi: momentum, atr: volatility,
     swingHigh, swingLow, location, trend, bullSweep, bearSweep, bullFvg, bearFvg,
-    bullBos, bearBos, oteBuy, oteSell
+    bullBos, bearBos, oteBuy, oteSell,
+    ictSmcStatus: ictSmc.status, ictSmcDirection: ictSmc.direction || "WAIT"
   };
 
   if (best.score < 70 || !best.checks[1][1] || !best.checks[6][1] || !volatility) {
@@ -95,7 +102,7 @@ export function analyzeTradingSetup(snapshot) {
       valid: false, direction: best.side, score: best.score,
       grade: best.score >= 55 ? "WAIT" : "REJECT",
       reason: "15m only. Confirmed: " + (confirmed || "none") + ". Missing: " + (missing || "valid volatility") + ".",
-      timeframe: "15m", diagnostics, indicators
+      timeframe: "15m", diagnostics, indicators, ictSmc
     };
   }
 
@@ -105,7 +112,7 @@ export function analyzeTradingSetup(snapshot) {
   const stopLoss = buy ? Math.min(structuralStop, volatilityStop) : Math.max(structuralStop, volatilityStop);
   const risk = Math.abs(entry - stopLoss);
   if (!ok(risk) || risk <= 0 || risk / entry > .025) {
-    return { valid: false, direction: best.side, score: best.score, grade: "REJECT", reason: "Invalid stop distance or risk exceeds 2.5% of entry.", timeframe: "15m", diagnostics, indicators };
+    return { valid: false, direction: best.side, score: best.score, grade: "REJECT", reason: "Invalid stop distance or risk exceeds 2.5% of entry.", timeframe: "15m", diagnostics, indicators, ictSmc };
   }
 
   const targets = [1, 2, 3, 4, 5].map(multiple => buy ? entry + multiple * risk : entry - multiple * risk);
@@ -116,6 +123,6 @@ export function analyzeTradingSetup(snapshot) {
     tp1: targets[0], tp2: targets[1], tp3: targets[2], tp4: targets[3], tp5: targets[4],
     targetR: [1, 2, 3, 4, 5], riskReward: 5,
     reason: "15m only · " + trend + " · " + location + " · confirmed: " + confirmed + ".",
-    timeframe: "15m", diagnostics, indicators
+    timeframe: "15m", diagnostics, indicators, ictSmc
   };
 }

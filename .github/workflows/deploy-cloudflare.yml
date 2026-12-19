@@ -37,8 +37,10 @@ jobs:
         run: |
           test -n "$CF_API_TOKEN" && test -n "$CF_ACCOUNT_ID" || { echo "::error::Cloudflare credentials are missing."; exit 1; }
           echo "Cloudflare credentials are configured."
+          echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Confirm production backup and migration authorization
+        if: steps.credentials.outputs.available == 'true'
         id: migration
         env:
           CONFIRMED: ${{ inputs.confirm_tp4_tp5_migration }}
@@ -53,7 +55,7 @@ jobs:
         run: npm install --no-save wrangler@4
 
       - name: Inspect and safely apply TP4/TP5 migration
-        if: steps.migration.outputs.confirmed == 'true'
+        if: steps.credentials.outputs.available == 'true' && steps.migration.outputs.confirmed == 'true'
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

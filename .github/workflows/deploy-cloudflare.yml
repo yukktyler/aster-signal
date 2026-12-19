@@ -39,15 +39,6 @@ jobs:
             echo "::notice::Deployment skipped: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to enable automatic deployment."
           fi
 
-      - name: Apply pending D1 migrations
-        id: migrations
-        if: steps.credentials.outputs.available == 'true'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply aster-signal-production-db --remote --config wrangler.toml
-
       - name: Deploy to Cloudflare
         id: deploy
         if: steps.credentials.outputs.available == 'true'

@@ -96,7 +96,7 @@ async function aiReview(env,symbol,analysis){
   symbol,direction:analysis.direction,score:analysis.score,grade:analysis.grade,
   entry:analysis.entry,stopLoss:analysis.sl,targets:{tp1:analysis.tp1,tp2:analysis.tp2,tp3:analysis.tp3,tp4:analysis.tp4,tp5:analysis.tp5},
   timeframe:analysis.timeframe,multiTimeframe:analysis.multiTimeframe||{},
-  indicators:analysis.indicators||{},
+  indicators:analysis.indicators||{},ictSmc:analysis.ictSmc||null,
   confirmed:diagnostics.filter(x=>x.status==="PASS").map(x=>x.name),
   waiting:diagnostics.filter(x=>x.status!=="PASS").map(x=>x.name)
  };

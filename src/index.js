@@ -5,9 +5,10 @@ import { notificationAllowed } from "./notification-rules.mjs";
 import { validatePassword, validateUsername, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
 import { validateCandles, classifyFreshness } from "./market-quality.mjs";
+import { ENABLED_SYMBOLS, PROVIDER_SYMBOLS, publicInstrumentCatalog } from "./instrument-registry.mjs";
 const VERSION = "1.2.0";
-const SYMBOLS = ["XAUUSD", "BTCUSD", "NAS100"];
-const MARKET_SYMBOLS = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NAS100: "NDX" };
+const SYMBOLS = ENABLED_SYMBOLS;
+const MARKET_SYMBOLS = PROVIDER_SYMBOLS;
 const json = (data, status=200, headers={}) => new Response(JSON.stringify(data), {status, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers}});
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
@@ -339,7 +340,7 @@ if(path==="/api/account/username"&&method==="POST"){
    const latestCandleAt=candles.at(-1)?.time||null;
    return {symbol:row.symbol,price:row.price,change_pct:row.change_pct,source:row.source,fetched_at:row.fetched_at,latestCandleAt,freshness:classifyFreshness(latestCandleAt||row.fetched_at)};
   });
-  return json({markets,providerConfigured:!!env.MARKET_DATA_API_KEY,serverTime:now(),refreshMode:"scheduled-cache"});
+  return json({markets,instruments:publicInstrumentCatalog(),providerConfigured:!!env.MARKET_DATA_API_KEY,serverTime:now(),refreshMode:"scheduled-cache"});
  }
  if(path==="/api/markets/candles"&&method==="GET"){
   const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);

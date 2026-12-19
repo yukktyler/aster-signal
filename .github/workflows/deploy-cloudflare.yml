@@ -1,0 +1,67 @@
+name: Deploy ASTER SIGNAL to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aster-signal-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Worker and static assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check deployment credentials
+        id: credentials
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare deployment credentials are configured."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deployment skipped: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to enable automatic deployment."
+          fi
+
+      - name: Deploy to Cloudflare
+        id: deploy
+        if: steps.credentials.outputs.available == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.toml
+
+      - name: Verify deployed Worker
+        if: steps.deploy.outcome == 'success'
+        run: node scripts/smoke-test.mjs https://aster-signal.darayuthhvom.workers.dev
+
+      - name: Deployment summary
+        if: always()
+        env:
+          DEPLOYED: ${{ steps.deploy.outcome }}
+          CREDENTIALS: ${{ steps.credentials.outputs.available }}
+        run: |
+          if [ "$CREDENTIALS" != "true" ]; then
+            echo "Cloudflare deploy not run. GitHub Actions secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DEPLOYED" = "success" ]; then
+            echo "Cloudflare deploy completed. See smoke-test results above." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Cloudflare deploy did not complete successfully. Review the job logs." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -11,3 +11,9 @@ UPDATE aster_signals
 SET tp4 = CASE WHEN direction = 'BUY' THEN entry + 4 * ABS(entry - stop_loss) ELSE entry - 4 * ABS(entry - stop_loss) END,
     tp5 = CASE WHEN direction = 'BUY' THEN entry + 5 * ABS(entry - stop_loss) ELSE entry - 5 * ABS(entry - stop_loss) END
 WHERE tp4 IS NULL OR tp5 IS NULL;
+
+-- Mark only still-open legacy setups as five-target plans. Closed TP3 records retain
+-- their original three-target performance assumptions and are never reopened.
+UPDATE aster_signals
+SET analysis_json = json_set(COALESCE(NULLIF(analysis_json,''),'{}'),'$.targetR',json('[1,2,3,4,5]'))
+WHERE closed_at IS NULL AND status IN ('ACTIVE','TP1 HIT','TP2 HIT');

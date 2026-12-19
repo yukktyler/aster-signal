@@ -154,7 +154,7 @@ async function runScan(env,source="manual"){
     a.diagnostics=[...(a.diagnostics||[]),{name:"30m trend confirmation",status:m30Bias===a.direction?"PASS":"WAIT"},{name:"1h trend confirmation",status:h1Bias===a.direction?"PASS":"WAIT"},{name:"4h trend confirmation",status:h4Bias===a.direction?"PASS":"WAIT"}];
     if(a.valid&&[m30Bias,h1Bias,h4Bias].every(b=>b===a.direction)){a.score=Math.min(100,a.score+20);a.reason+=" Higher-timeframe 30m, 1h and 4h trend alignment confirmed."}else if(a.valid){a.valid=false;a.reason+=" Rejected: 30m/1h/4h trend confirmation is not fully aligned."}
     if(!a.valid){outcomes.push({symbol,status:"WAIT",score:a.score,reason:a.reason});continue}
-    const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
+    const dupe=await env.DB.prepare("SELECT id FROM aster_signals WHERE symbol=? AND closed_at IS NULL AND status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT') AND created_at>datetime('now','-8 hours') LIMIT 1").bind(symbol).first();
     if(dupe){outcomes.push({symbol,status:"SKIPPED_DUPLICATE"});continue}
     const review=await aiReview(env,symbol,a);if(!review.approved){outcomes.push({symbol,status:"REJECTED_BY_REVIEW",reason:review.reason});continue}
     const sid=id(),expiry=new Date(Date.now()+6*60*60*1000).toISOString();
@@ -183,14 +183,14 @@ async function sendTelegram(env,text){
  return {sent:true};
 }
 async function trackSignals(env){
- const active=await env.DB.prepare("SELECT * FROM aster_signals WHERE status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT')").all();
+ const active=await env.DB.prepare("SELECT * FROM aster_signals WHERE closed_at IS NULL AND status IN ('ACTIVE','TP1 HIT','TP2 HIT','TP3 HIT','TP4 HIT')").all();
  for(const s of active.results||[]){
   try{
    const snap=await marketSnapshot(env,s.symbol);await saveSnapshot(env,snap);const p=snap.price;
    const hit=(s.direction==="BUY"?p<=s.stop_loss:p>=s.stop_loss);
    const target=(n)=>s.direction==="BUY"?p>=s["tp"+n]:p<=s["tp"+n];
    let status=s.status,updates=[];
-   const hitTargets=[1,2,3,4,5].filter(n=>s["tp"+n]!=null&&target(n));
+   const hitTargets=[1,2,3,4,5].filter(n=>s["tp"+n]!=null&&(s["tp"+n+"_hit_at"]||target(n)));
    if(hit){status="STOP LOSS";updates.push("STOP_LOSS")}
    else if(hitTargets.length){
     const highest=Math.max(...hitTargets);
@@ -385,7 +385,7 @@ if(path==="/api/account/username"&&method==="POST"){
   if(!me)return json({error:"Authentication required."},401);const b=await body(req);if(b.all){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(now(),me.id).run()}else if(b.id){await env.DB.prepare("UPDATE aster_notifications SET read_at=? WHERE id=? AND user_id=?").bind(now(),b.id,me.id).run()}else return json({error:"Notification id or all=true is required."},400);return json({ok:true});
  }
  if(path==="/api/signals"&&method==="GET"){
-  const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,tp1_hit_at,tp2_hit_at,tp3_hit_at,tp4_hit_at,tp5_hit_at,status,grade,confidence,rationale,last_price,created_at,expires_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
+  const status=u.searchParams.get("status"),sql="SELECT id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,tp1_hit_at,tp2_hit_at,tp3_hit_at,tp4_hit_at,tp5_hit_at,status,grade,confidence,rationale,last_price,created_at,expires_at,closed_at FROM aster_signals "+(status?"WHERE status=? ":"")+"ORDER BY created_at DESC LIMIT 100";
   const r=status?await env.DB.prepare(sql).bind(status).all():await env.DB.prepare(sql).all();return json({signals:r.results||[]});
  }
  if(path==="/api/scan"&&method==="POST"){
@@ -409,15 +409,24 @@ if(path==="/api/account/username"&&method==="POST"){
   return json({runs:runs.results||[]});
  }
  if(path==="/api/performance"&&method==="GET"){
-  const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,last_price,status FROM aster_signals WHERE status IN ('TP5 HIT','STOP LOSS','EXPIRED')").all();const items=[];
+  const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,last_price,status,analysis_json FROM aster_signals WHERE status IN ('TP5 HIT','STOP LOSS','EXPIRED') OR (status='TP3 HIT' AND closed_at IS NOT NULL)").all();const items=[];
   for(const s of rows.results||[]){
    const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();
    const types=(ev.results||[]).map(x=>x.event_type),hits=[1,2,3,4,5].map(n=>types.includes("TP"+n+"_HIT"));
-   const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0,locked=0,remaining=1;
-   for(let n=0;n<5;n++)if(hits[n]){locked+=.2*(n+1);remaining-=.2}
-   if(types.includes("STOP_LOSS"))r=locked-remaining;
-   else if(types.includes("EXPIRED")&&risk>0){const move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}
-   else if(s.status==="TP5 HIT")r=3;
+   const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0;
+   let metadata={};try{metadata=JSON.parse(s.analysis_json||"{}")}catch{}
+   if(!Array.isArray(metadata.targetR)){
+    const hit1=hits[0],hit2=hits[1],hit3=hits[2];
+    if(hit3)r=2.25;
+    else if(types.includes("STOP_LOSS"))r=hit2?.25:hit1?-.5:-1;
+    else if(types.includes("EXPIRED")&&risk>0){const locked=(hit1?.25:0)+(hit2?.5:0),remaining=1-(hit1?.25:0)-(hit2?.25:0),move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}
+   }else{
+    let locked=0,remaining=1;
+    for(let n=0;n<5;n++)if(hits[n]){locked+=.2*(n+1);remaining-=.2}
+    if(types.includes("STOP_LOSS"))r=locked-remaining;
+    else if(types.includes("EXPIRED")&&risk>0){const move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}
+    else if(s.status==="TP5 HIT")r=3;
+   }
    items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:hits[0],tp2:hits[1],tp3:hits[2],tp4:hits[3],tp5:hits[4]});
   }
   const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);

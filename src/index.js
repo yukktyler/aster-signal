@@ -267,6 +267,21 @@ if(path==="/api/account/username"&&method==="POST"){
   await audit(env,me.id,"USERNAME_UPDATED",check.username);
   return json({ok:true,user:{...me,username:check.username}});
  }
+ if(path==="/api/admin/recover"&&method==="POST"){
+  if(!env.ADMIN_RECOVERY_SECRET||String(env.ADMIN_RECOVERY_SECRET).length<32)return json({error:"Admin recovery is not configured."},503);
+  if(!await checkRateLimit(env,req,"admin-recovery",5,3600))return json({error:"Too many recovery attempts. Try again later."},429);
+  const b=await body(req),provided=String(b.recoverySecret||""),next=validatePassword(b.newPassword,{minimum:8,maximum:128});
+  if(!next.ok)return json({error:next.reason},400);
+  if(!provided||provided.length>512)return json({error:"Invalid recovery credentials."},401);
+  const expected=await digest(env.ADMIN_RECOVERY_SECRET),actual=await digest(provided);
+  if(expected.length!==actual.length||![...expected].every((v,i)=>v===actual[i]))return json({error:"Invalid recovery credentials."},401);
+  const firstAdmin=await env.DB.prepare("SELECT id,username FROM aster_users WHERE role='admin' ORDER BY created_at ASC,id ASC LIMIT 1").first();
+  if(!firstAdmin)return json({error:"No existing administrator account was found."},404);
+  await env.DB.prepare("UPDATE aster_users SET password_hash=?,updated_at=? WHERE id=? AND role='admin'").bind(await passwordHash(next.password),now(),firstAdmin.id).run();
+  await env.DB.prepare("DELETE FROM aster_sessions WHERE user_id=?").bind(firstAdmin.id).run();
+  await audit(env,firstAdmin.id,"FIRST_ADMIN_RECOVERED","one-time recovery endpoint");
+  return json({ok:true,message:"First Admin password updated. All existing sessions for this account were revoked.",username:firstAdmin.username});
+ }
  if(path==="/api/admin/bootstrap"&&method==="POST"){
   const bootstrapKey=env.ADMIN_BOOTSTRAP_KEY||env.OWNER_SETUP_SECRET;
   if(!bootstrapKey)return json({error:"Admin bootstrap is disabled until an ADMIN_BOOTSTRAP_KEY or OWNER_SETUP_SECRET is configured."},503);

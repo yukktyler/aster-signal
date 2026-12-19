@@ -14,5 +14,5 @@ assert.match(html, /data-reset-password/, "Admin password reset UI required");
 assert.match(html, /id="drawerNav"/, "Drawer navigation required");
 assert.doesNotMatch(html, /<option>NAS100<\/option>/i, "Unverified instruments must not be selectable");
 assert.match(html, /Scheduled provider snapshots/, "Market data must be described as scheduled cache, not streaming");
-assert.match(readFileSync("public/sw.js", "utf8"), /aster-shell-v\\d+/, "PWA shell cache must be versioned for this UI release");
+assert.match(readFileSync("public/sw.js", "utf8"), /aster-shell-v[0-9]+/, "PWA shell cache must be versioned for this UI release");
 console.log("Menu-only, username/password, password recovery, and unique-ID UI contract passed.");

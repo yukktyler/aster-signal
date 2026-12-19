@@ -421,7 +421,22 @@ if(path==="/api/account/username"&&method==="POST"){
    await audit(env,me.id,"ADMIN_PASSWORD_RESET",target.username);
    return json({ok:true,message:"Password reset. The user must sign in again."});
   }
-if(path==="/api/admin/users"&&method==="GET"){
+if(path==="/api/admin/users"&&method==="POST"){
+  if(!isAdmin(me))return json({error:"Admin only."},403);
+  if(!await checkRateLimit(env,req,"admin-create-admin",10,3600))return json({error:"Too many admin creation attempts. Try again later."},429);
+  const b=await body(req),usernameCheck=validateUsername(b.username),passwordCheck=validatePassword(b.password,{minimum:8,maximum:128});
+  if(!usernameCheck.ok)return json({error:usernameCheck.reason},400);
+  if(!passwordCheck.ok)return json({error:passwordCheck.reason},400);
+  const {username}=usernameCheck,{password:pw}=passwordCheck;
+  const internalEmail=username+"@accounts.aster.invalid";
+  const duplicate=await env.DB.prepare("SELECT id FROM aster_users WHERE username=? COLLATE NOCASE OR email=?").bind(username,internalEmail).first();
+  if(duplicate)return json({error:"That username is already taken."},409);
+  const uid=id();
+  await env.DB.prepare("INSERT INTO aster_users(id,username,email,password_hash,role,status,membership_status,membership_expires_at) VALUES(?,?,?,?, 'admin','active','lifetime',NULL)").bind(uid,username,internalEmail,await passwordHash(pw)).run();
+  await audit(env,me.id,"ADMIN_CREATED",username);
+  return json({ok:true,user:{id:uid,username,role:"admin",status:"active",membership_status:"lifetime"},message:"Admin account created successfully."},201);
+ }
+ if(path==="/api/admin/users"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);
   const r=await env.DB.prepare("SELECT id,username,role,status,membership_status,membership_expires_at,created_at FROM aster_users ORDER BY created_at DESC LIMIT 200").all();return json({users:r.results||[]});
  }

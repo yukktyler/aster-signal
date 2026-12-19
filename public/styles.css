@@ -196,3 +196,13 @@ body.light .table th{background:#f0f2f4}
 body.light .table tbody tr:hover td{background:#f6f7f8}
 body.light .auth{background:radial-gradient(ellipse at 50% 0%,#e5e9ed 0,transparent 48%),var(--bg)}
 @media(max-width:760px){.brandmark{width:36px;height:36px}.top{height:68px}}
+
+/* Dark-mode variable override: keep the approved chrome/silver palette. */
+body.dark{color-scheme:dark;--bg:#090b0d;--surface:rgba(22,25,30,.92);--surface-solid:#15191e;--surface-2:#1d2228;--line:#ffffff17;--line-strong:#ffffff2b;--ink:#f2f4f6;--muted:#929ba5;--green:#18bd79;--green-2:#0e9d63;--green-soft:#123a2a;--red:#ed6874;--shadow:0 14px 38px rgba(0,0,0,.24);--shadow-float:0 24px 75px rgba(0,0,0,.58)}
+body.dark .card,body.dark .authbox{border-color:#ffffff18;background:linear-gradient(145deg,#1b2026,#121519)}
+body.dark .control,body.dark .btn,body.dark .menu-trigger,body.dark .drawer-close,body.dark .field input,body.dark .field select,body.dark .auth input{border-color:#ffffff24;background:#1c2127;color:#f2f4f6}
+body.dark .btn.primary{border-color:#18bd79;background:linear-gradient(135deg,#20c985,#0b965d);color:#06170f}
+body.dark .notice,body.dark .tag{border-color:#ffffff18;background:#1c2228;color:#aeb7c0}
+body.dark .nav button.active{border-color:#ffffff22;background:linear-gradient(110deg,#ffffff17,#ffffff08);color:#fff}
+body.dark .drawer{border-color:#ffffff20;background:rgba(19,22,27,.94)}
+body.dark .auth{background:radial-gradient(ellipse at 50% 0%,#27313a 0,transparent 48%),#090b0d}

@@ -1,9 +1,13 @@
 name: Deploy ASTER SIGNAL to Cloudflare
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm_tp4_tp5_migration:
+        description: "Confirm D1 backup and that migration 0007 is applied once (or all four columns are already verified)"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,9 +43,22 @@ jobs:
             echo "::notice::Deployment skipped: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to enable automatic deployment."
           fi
 
+      - name: Check production D1 release gate
+        id: migration
+        env:
+          CONFIRMED: ${{ inputs.confirm_tp4_tp5_migration }}
+        run: |
+          if [ "$CONFIRMED" = "true" ]; then
+            echo "confirmed=true" >> "$GITHUB_OUTPUT"
+            echo "Production D1 migration confirmation supplied by operator."
+          else
+            echo "confirmed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deployment blocked. Back up D1, inspect the production schema, and confirm migration 0007 is safely applied exactly once."
+          fi
+
       - name: Deploy to Cloudflare
         id: deploy
-        if: steps.credentials.outputs.available == 'true'
+        if: steps.credentials.outputs.available == 'true' && steps.migration.outputs.confirmed == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -59,9 +76,12 @@ jobs:
           DEPLOYED: ${{ steps.deploy.outcome }}
           VERIFIED: ${{ steps.verify.outcome }}
           CREDENTIALS: ${{ steps.credentials.outputs.available }}
+          MIGRATION: ${{ steps.migration.outputs.confirmed }}
         run: |
           if [ "$CREDENTIALS" != "true" ]; then
             echo "Cloudflare deploy not run. GitHub Actions secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$MIGRATION" != "true" ]; then
+            echo "Cloudflare deploy blocked. Confirm the production D1 backup and migration 0007 status before manually dispatching this workflow." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$DEPLOYED" = "success" ] && [ "$VERIFIED" = "success" ]; then
             echo "Cloudflare deployment and production smoke tests succeeded." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$DEPLOYED" = "success" ]; then

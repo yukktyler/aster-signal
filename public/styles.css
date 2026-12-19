@@ -247,3 +247,124 @@ main,.main-content,.content,.page-content{max-width:none}
  #app .top{margin-left:-15px;margin-right:-15px;padding-left:15px;padding-right:15px}
  .recovery-card{padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom))}
 }
+
+
+/* Complete-package finishing pass: iPhone safe areas, dense data and touch UX */
+:root{--safe-bottom:env(safe-area-inset-bottom,0px)}
+button,a,input,select{touch-action:manipulation}
+button,.btn,.control,.menu-trigger,.drawer-close,.nav button{min-height:44px}
+#app .main{padding-bottom:calc(44px + var(--safe-bottom))}
+.top{padding-top:env(safe-area-inset-top,0px)}
+.drawer{padding-top:calc(24px + env(safe-area-inset-top,0px));padding-bottom:calc(20px + var(--safe-bottom))}
+.drawer-scrim{overscroll-behavior:contain}
+.nav button:focus-visible,.drawer-close:focus-visible,.menu-trigger:focus-visible{outline:3px solid rgba(34,201,135,.42);outline-offset:2px}
+.card,.notice,.authbox{overflow-wrap:anywhere}
+#marketsTable .row{min-height:56px}
+#marketsTable .row .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#analysisSummary p,#analysisChecks p{line-height:1.75}
+#notificationList .row>div{min-width:0;overflow-wrap:anywhere}
+#notificationList .row .muted{overflow-wrap:anywhere}
+@media(max-width:600px){
+ .main{padding-left:14px;padding-right:14px}
+ .top{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}
+ .page-heading{padding-top:25px}
+ .welcome{flex-wrap:wrap}
+ .welcome>.btn,.welcome>.row{max-width:100%}
+ .welcome>.row{width:100%;padding:0;justify-content:flex-start}
+ .welcome>.row .control{flex:1;min-width:0}
+ .card{border-radius:19px}
+ .tablewrap{border-radius:14px}
+ .row{gap:8px}
+ #marketsTable>.row{grid-template-columns:64px minmax(0,1fr) minmax(0,1fr);gap:8px}
+ #marketsTable>.row .tag{grid-column:1/-1;justify-self:start}
+ #marketsTable>.row .muted{display:block;grid-column:1/-1}
+ #priceChart{height:260px!important}
+}
+@media(max-width:360px){
+ .page-heading h1{font-size:25px}
+ .card{padding:13px}
+ .btn,.control{padding-left:11px;padding-right:11px}
+ .grid{gap:8px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .drawer{padding-top:calc(12px + env(safe-area-inset-top,0px))}
+ .drawer-head{margin-bottom:8px;padding-bottom:9px}
+ .nav{gap:2px}
+ .nav button{min-height:42px}
+ .drawer-bottom{padding-top:9px}
+}
+
+
+/* Full-viewport app shell — final override */
+html,body{width:100%;min-width:320px;height:100%;min-height:100%;margin:0}
+body{min-height:100vh;min-height:100dvh}
+#app.layout:not(.hide){
+  display:flex;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  min-height:100vh;
+  min-height:100dvh;
+  margin:0;
+}
+#app.layout:not(.hide) .main{
+  flex:1 1 auto;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  min-height:100vh;
+  min-height:100dvh;
+  margin:0;
+  padding-left:clamp(16px,3.2vw,48px);
+  padding-right:clamp(16px,3.2vw,48px);
+}
+#app.layout:not(.hide) .top{
+  width:calc(100% + clamp(16px,3.2vw,48px)*2);
+  box-sizing:border-box;
+}
+#app.layout:not(.hide) .page,
+#app.layout:not(.hide) .page>.card,
+#app.layout:not(.hide) .page>.welcome,
+#app.layout:not(.hide) .page>.grid,
+#app.layout:not(.hide) .page>.notice{
+  width:100%;
+  max-width:none;
+}
+#auth.auth{
+  width:100%;
+  min-width:320px;
+  min-height:100vh;
+  min-height:100dvh;
+  padding:0;
+}
+#auth.auth .authbox{
+  width:100%;
+  max-width:none;
+  min-height:100vh;
+  min-height:100dvh;
+  margin:0;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+@media(min-width:761px){
+  #app.layout:not(.hide) .main{padding-left:clamp(28px,4vw,64px);padding-right:clamp(28px,4vw,64px)}
+}
+@media(max-width:760px){
+  #app.layout:not(.hide) .main{
+    padding-left:14px;
+    padding-right:14px;
+    padding-bottom:calc(32px + env(safe-area-inset-bottom));
+  }
+  #app.layout:not(.hide) .top{
+    width:calc(100% + 28px);
+    margin-left:-14px;
+    margin-right:-14px;
+    padding-left:14px;
+    padding-right:14px;
+    padding-top:env(safe-area-inset-top);
+  }
+  #auth.auth .authbox{
+    padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom));
+  }
+}

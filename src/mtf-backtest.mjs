@@ -8,26 +8,26 @@ export function runHistoricalBacktest(candles,analyze){
  while(i<rows.length-2){
   const setup=analyze({candles:rows.slice(0,i+1)});if(!setup||!setup.valid){i++;continue}
   const entry=Number(setup.entry),stop=Number(setup.sl),risk=Math.abs(entry-stop),buy=setup.direction==="BUY";
-  const levels=[Number(setup.tp1),Number(setup.tp2),Number(setup.tp3)];
-  const ordered=setup.direction==="BUY"?stop<entry&&entry<levels[0]&&levels[0]<levels[1]&&levels[1]<levels[2]:setup.direction==="SELL"&&stop>entry&&entry>levels[0]&&levels[0]>levels[1]&&levels[1]>levels[2];
+  const levels=[1,2,3,4,5].map(n=>Number(setup["tp"+n]));
+  const ordered=setup.direction==="BUY"?stop<entry&&entry<levels[0]&&levels.every((x,n)=>n===0||levels[n-1]<x):setup.direction==="SELL"&&stop>entry&&entry>levels[0]&&levels.every((x,n)=>n===0||levels[n-1]>x);
   if(!Number.isFinite(risk)||risk<=0||!Number.isFinite(entry)||!ordered||levels.some(x=>!Number.isFinite(x))){i++;continue}
   let units=1,realized=0,exitIndex=Math.min(rows.length-1,i+24),outcome="TIME_EXIT",targetIndex=0;
   for(let j=i+1;j<=exitIndex&&units>0;j++){
    const c=rows[j],stopped=buy?c.low<=stop:c.high>=stop;
    if(stopped){realized-=units;units=0;outcome="STOP_LOSS";exitIndex=j;break}
-   for(let n=targetIndex;n<3;n++){
+   for(let n=targetIndex;n<5;n++){
     const hit=buy?c.high>=levels[n]:c.low<=levels[n];if(!hit)break;
-    const portion=n===2?units:Math.min(units,.25);
+    const portion=n===4?units:Math.min(units,.2);
     realized+=portion*Math.abs(levels[n]-entry)/risk;units-=portion;targetIndex=n+1;
-    if(n===2){units=0;outcome="TP3";exitIndex=j;break}
+    if(n===4){units=0;outcome="TP5";exitIndex=j;break}
    }
-   if(outcome==="TP3")break;
+   if(outcome==="TP5")break;
   }
   if(units>0){const close=rows[exitIndex].close;realized+=units*(buy?(close-entry):(entry-close))/risk}
-  trades.push({direction:setup.direction,resultR:+realized.toFixed(3),outcome,entryTime:rows[i].time,exitTime:rows[exitIndex].time});
+  trades.push({direction:setup.direction,resultR:+realized.toFixed(3),outcome,targetsHit:targetIndex,entryTime:rows[i].time,exitTime:rows[exitIndex].time});
   i=exitIndex+1;
  }
  const wins=trades.filter(t=>t.resultR>0).length,losses=trades.filter(t=>t.resultR<0).length,totalR=trades.reduce((s,t)=>s+t.resultR,0);
  let equity=0,peak=0,drawdown=0;for(const t of trades){equity+=t.resultR;peak=Math.max(peak,equity);drawdown=Math.max(drawdown,peak-equity)}
- return {trades:trades.length,wins,losses,breakeven:trades.length-wins-losses,winRate:trades.length?+(wins/trades.length*100).toFixed(1):0,totalR:+totalR.toFixed(2),averageR:trades.length?+(totalR/trades.length).toFixed(3):0,maxDrawdownR:+drawdown.toFixed(2),assumptions:{lookForwardBars:24,partialExits:"25% TP1, 25% TP2, 50% TP3",sameCandleStopTarget:"Stop loss first",feesAndSlippage:"Not included",data:"Cached 15m candles only"},recent:trades.slice(-20)};
+ return {trades:trades.length,wins,losses,breakeven:trades.length-wins-losses,winRate:trades.length?+(wins/trades.length*100).toFixed(1):0,totalR:+totalR.toFixed(2),averageR:trades.length?+(totalR/trades.length).toFixed(3):0,maxDrawdownR:+drawdown.toFixed(2),assumptions:{lookForwardBars:24,partialExits:"20% each at TP1, TP2, TP3, TP4 and TP5",sameCandleStopTarget:"Stop loss first",feesAndSlippage:"Not included",data:"Cached 15m candles only"},recent:trades.slice(-20)};
 }

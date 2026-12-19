@@ -1,0 +1,68 @@
+name: Apply ASTER SIGNAL Preview D1 migrations
+
+on:
+  push:
+    branches:
+      - feat/complete-ict-smc-analysis-package
+    paths:
+      - ".github/workflows/preview-d1-migrations.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aster-signal-preview-d1
+  cancel-in-progress: false
+
+jobs:
+  migrate-preview:
+    name: Migrate Preview D1 only
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/complete-ict-smc-analysis-package
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN GitHub Actions secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub Actions secret"; exit 1; }
+
+      - name: Apply additive migrations to Preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREVIEW_D1_ID="50ca3e76-6e63-40ff-a6c6-78fe9316abd3"
+          for migration in \
+            migrations/0000_legacy_settings_compat.sql \
+            migrations/0001_core_legacy_bridge.sql \
+            migrations/0002_packages_4_5_6.sql \
+            migrations/0003_web_push.sql \
+            migrations/0004_delivery_monitor.sql \
+            migrations/0005_security_rate_limits.sql \
+            migrations/0006_username_auth.sql \
+            migrations/0007_tp4_tp5_targets.sql
+          do
+            echo "Applying $migration to Preview D1 $PREVIEW_D1_ID"
+            npx --yes wrangler@4 d1 execute "$PREVIEW_D1_ID" --remote --file="$migration"
+          done
+
+      - name: Verify Preview D1 core tables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 d1 execute 50ca3e76-6e63-40ff-a6c6-78fe9316abd3 --remote --command="SELECT name FROM sqlite_master WHERE type='table' AND name IN ('aster_users','aster_market_cache','aster_signals','aster_scan_runs') ORDER BY name;"

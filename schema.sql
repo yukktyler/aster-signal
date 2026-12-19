@@ -11,10 +11,11 @@ CREATE TABLE IF NOT EXISTS aster_sessions (
 );
 CREATE TABLE IF NOT EXISTS aster_signals (
  id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL CHECK(direction IN ('BUY','SELL')),
- timeframe TEXT NOT NULL, entry REAL NOT NULL, stop_loss REAL NOT NULL, tp1 REAL NOT NULL, tp2 REAL NOT NULL, tp3 REAL NOT NULL,
+ timeframe TEXT NOT NULL, entry REAL NOT NULL, stop_loss REAL NOT NULL,
+ tp1 REAL NOT NULL, tp2 REAL NOT NULL, tp3 REAL NOT NULL, tp4 REAL, tp5 REAL,
  status TEXT NOT NULL DEFAULT 'ACTIVE', grade TEXT NOT NULL, confidence REAL NOT NULL,
  rationale TEXT NOT NULL, analysis_json TEXT, entry_price REAL, last_price REAL,
- tp1_hit_at TEXT, tp2_hit_at TEXT, tp3_hit_at TEXT, closed_at TEXT,
+ tp1_hit_at TEXT, tp2_hit_at TEXT, tp3_hit_at TEXT, tp4_hit_at TEXT, tp5_hit_at TEXT, closed_at TEXT,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS aster_signal_events (

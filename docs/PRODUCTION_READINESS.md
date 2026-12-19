@@ -16,20 +16,32 @@ Read-only inspection on 2026-12-18 confirmed:
 
 ## 2. Required additive migration sequence
 
-**Back up D1 before applying any production migration.** Do not drop, rename, truncate, or reset legacy tables.
+**Back up D1 before any production schema change.** Never drop, rename, truncate, reset, or overwrite existing user/session/membership data.
 
-Apply all migrations in order:
+The production migration ledger and current columns must be inspected before choosing a migration. The earlier audit documented a legacy database, but later manual migrations may already have changed the live schema. Do not blindly replay migrations 0001–0006.
 
-```bash
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0001_core_legacy_bridge.sql
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0002_packages_4_5_6.sql
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0003_web_push.sql
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0004_delivery_monitor.sql
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0005_security_rate_limits.sql
-npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0006_username_auth.sql
+Read-only inspection examples:
+
+```sql
+PRAGMA table_info(aster_signals);
+SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;
 ```
 
-Migration 0001 creates the missing core `aster_*` tables and copies legacy key/value settings into `aster_settings`. Legacy tables remain unchanged. Migration 0006 adds and backfills the username column and must be applied **exactly once** after confirming it is not already present; migrations 0001–0005 are safe to rerun. The current audit found no legacy user, session, signal, notification, or scan-run rows to convert. Do not run `schema.sql` on this existing database; it is intended for a fresh installation.
+If a migration ledger exists in this database, inspect its applied migration names as well. Compare the actual production schema with each migration; do not infer applied status from Git history alone.
+
+### TP4 / TP5 migration 0007
+
+The new file `migrations/0007_tp4_tp5_targets.sql` adds `tp4`, `tp5`, `tp4_hit_at`, and `tp5_hit_at`, backfills derived target levels, and marks only still-open legacy signals for five-target handling. Closed legacy TP3 signals remain closed and retain their original performance assumptions.
+
+Apply migration 0007 **exactly once only if all four columns are absent and the production data/schema review confirms it has not already been applied**:
+
+```bash
+npx wrangler d1 execute aster-signal-production-db --remote --file=./migrations/0007_tp4_tp5_targets.sql
+```
+
+If any of those columns already exist, or the schema is only partially migrated, stop and reconcile the actual schema before running SQL. Do not run the file again after a successful application: its `ALTER TABLE ADD COLUMN` statements are intentionally non-repeatable.
+
+Do not deploy the Worker code that expects TP4/TP5 until this migration is safely confirmed. This repository's deploy workflow does not automatically apply D1 migrations.
 
 ## 3. Configure Worker secrets
 
@@ -53,11 +65,9 @@ Never ask the user to paste secret values into chat. Use the Cloudflare dashboar
 
 ## 4. Deploy
 
-After migrations and required secrets are configured:
+After migrations and required secrets are configured, use the GitHub Actions **Deploy ASTER SIGNAL to Cloudflare** workflow manually. Set `confirm_tp4_tp5_migration=true` only after backing up production D1 and verifying that migration 0007 was applied exactly once (or that all four columns are already present and reconciled). The workflow intentionally does not deploy on a push to `main`; a merge cannot silently deploy code that expects TP4/TP5 columns.
 
-```bash
-npx wrangler deploy
-```
+This confirmation is an operator attestation, not an automatic database inspection. If the production schema is uncertain or partially migrated, leave it false and reconcile the database first. After confirmation, the workflow deploys and runs the production smoke test.
 
 Create the first admin with `POST /api/admin/bootstrap` using a unique username (3–24 letters, numbers, or underscores), email, and a password of at least 8 characters. Remove `ADMIN_BOOTSTRAP_KEY` immediately after successful creation. Sign in normally.
 
@@ -72,7 +82,7 @@ The health endpoint must report `database: "connected"` and `schema: "ready"`. S
 
 ## 6. External integrations
 
-- Confirm Twelve Data coverage and fresh candles for XAUUSD, BTCUSD, and NAS100/NDX. Market scanning remains disabled until `MARKET_DATA_API_KEY` is configured.
+- Confirm Twelve Data coverage and fresh candles for XAUUSD and BTCUSD before enabling scanning. NAS100/NDX and Forex pairs are explicitly disabled until the provider plan entitlement and quota are verified. Market scanning remains disabled until `MARKET_DATA_API_KEY` is configured.
 - Confirm commercial market-data rights before displaying data to paying customers.
 - Configure Telegram and VAPID only when those integrations are ready; test each end-to-end.
 - True WebSocket streaming is not enabled. See [STREAMING_AND_LICENSE.md](STREAMING_AND_LICENSE.md).

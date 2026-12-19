@@ -4,6 +4,7 @@ import { sendWebPush } from "./push.mjs";
 import { notificationAllowed } from "./notification-rules.mjs";
 import { validatePassword, validateUsername, validatePushEndpoint, isSameOriginMutation, securityHeaders } from "./security-guards.mjs";
 import { analyzeTradingSetup } from "./trading-engine.mjs";
+import { evaluateSignalCandle } from "./signal-tracking.mjs";
 import { validateCandles, classifyFreshness } from "./market-quality.mjs";
 import { ENABLED_SYMBOLS, PROVIDER_SYMBOLS, publicInstrumentCatalog } from "./instrument-registry.mjs";
 const VERSION = "1.2.0";
@@ -213,11 +214,11 @@ async function trackSignals(env){
  for(const s of active.results||[]){
   try{
    const snap=await marketSnapshot(env,s.symbol);await saveSnapshot(env,snap);const p=snap.price;
-   const hit=(s.direction==="BUY"?p<=s.stop_loss:p>=s.stop_loss);
-   const target=(n)=>s.direction==="BUY"?p>=s["tp"+n]:p<=s["tp"+n];
+   const candle=snap.candles.at(-1);
+   const outcome=evaluateSignalCandle(s,candle);
    let status=s.status,updates=[];
-   const hitTargets=[1,2,3,4,5].filter(n=>s["tp"+n]!=null&&(s["tp"+n+"_hit_at"]||target(n)));
-   if(hit){status="STOP LOSS";updates.push("STOP_LOSS")}
+   const hitTargets=[1,2,3,4,5].filter(n=>s["tp"+n]!=null&&(s["tp"+n+"_hit_at"]||outcome.targetHits.includes(n)));
+   if(outcome.stopTouched){status="STOP LOSS";updates.push("STOP_LOSS")}
    else if(hitTargets.length){
     const highest=Math.max(...hitTargets);
     for(let n=1;n<=highest;n++)if(!s["tp"+n+"_hit_at"])updates.push("TP"+n+"_HIT");

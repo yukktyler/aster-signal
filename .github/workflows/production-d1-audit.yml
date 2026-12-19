@@ -1,0 +1,52 @@
+name: ASTER SIGNAL Production D1 Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Read-only production database audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read production D1 schema and counts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID GitHub Actions secret."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 execute aster-signal-production-db --remote --json --command "
+            SELECT name AS table_name
+            FROM sqlite_master
+            WHERE type='table' AND name NOT LIKE 'sqlite_%'
+            ORDER BY name;
+            PRAGMA table_info(aster_signals);
+            SELECT 'aster_users' AS table_name, COUNT(*) AS row_count FROM aster_users
+            UNION ALL SELECT 'aster_signals', COUNT(*) FROM aster_signals
+            UNION ALL SELECT 'aster_push_subscriptions', COUNT(*) FROM aster_push_subscriptions
+            UNION ALL SELECT 'aster_delivery_logs', COUNT(*) FROM aster_delivery_logs;
+            SELECT status, COUNT(*) AS total FROM aster_signals GROUP BY status ORDER BY status;
+            PRAGMA foreign_key_check;
+          " | tee production-d1-audit.json
+          echo "Read-only audit completed. No SQL writes or migrations were executed."
+
+      - name: Upload non-sensitive schema audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: aster-production-d1-audit
+          path: production-d1-audit.json
+          retention-days: 3

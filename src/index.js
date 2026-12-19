@@ -370,7 +370,7 @@ if(path==="/api/account/username"&&method==="POST"){
   if(!await checkRateLimit(env,req,"manual-scan",5,3600))return json({error:"Scan limit reached for this network. Try again later."},429);
   if(membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
   if(!env.MARKET_DATA_API_KEY)return json({error:"Market data provider is not configured. Scanner remains safely disabled."},503);
-  const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
+  const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE julianday(started_at)>julianday('now','-4 minutes') ORDER BY started_at DESC LIMIT 1").first();
   if(recent)return json({error:"A scan ran recently. Please wait a few minutes."},429);
   const result=await runScan(env,"manual");return json(result);
  }
@@ -479,7 +479,7 @@ export default {
   ctx.waitUntil((async()=>{
    try{
     await trackSignals(env);
-    const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE started_at>datetime('now','-12 minutes') LIMIT 1").first();
+    const recent=await env.DB.prepare("SELECT started_at FROM aster_scan_runs WHERE julianday(started_at)>julianday('now','-12 minutes') ORDER BY started_at DESC LIMIT 1").first();
     if(!recent)await runScan(env,"cron");
     if(new Date().getUTCMinutes()===0){
      await Promise.all([

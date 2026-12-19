@@ -15,7 +15,7 @@ jobs:
       - name: Check Worker module syntax
         run: node --input-type=module --check < src/index.js
       - name: Check trading engine modules
-        run: node --check src/trading-engine.mjs && node --check src/ict-smc-analysis.mjs && node --check src/instrument-registry.mjs && node --check src/mtf-backtest.mjs && node --check src/push.mjs && node --check src/notification-rules.mjs && node --check src/security-guards.mjs && node --check src/market-quality.mjs && node --check scripts/smoke-test.mjs
+        run: node --check src/signal-tracking.mjs && node --check src/trading-engine.mjs && node --check src/ict-smc-analysis.mjs && node --check src/instrument-registry.mjs && node --check src/mtf-backtest.mjs && node --check src/push.mjs && node --check src/notification-rules.mjs && node --check src/security-guards.mjs && node --check src/market-quality.mjs && node --check scripts/smoke-test.mjs
       - name: Run backtest unit tests
         run: node --test tests/*.test.mjs
       - name: Verify additive D1 migrations are idempotent and preserve existing users

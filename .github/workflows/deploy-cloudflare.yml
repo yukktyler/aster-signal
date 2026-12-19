@@ -49,19 +49,23 @@ jobs:
           command: deploy --config wrangler.toml
 
       - name: Verify deployed Worker
+        id: verify
         if: steps.deploy.outcome == 'success'
-        run: node scripts/smoke-test.mjs https://aster-signal.darayuthhvom.workers.dev
+        run: node scripts/smoke-test.mjs https://aster-signal.astersignal.workers.dev
 
       - name: Deployment summary
         if: always()
         env:
           DEPLOYED: ${{ steps.deploy.outcome }}
+          VERIFIED: ${{ steps.verify.outcome }}
           CREDENTIALS: ${{ steps.credentials.outputs.available }}
         run: |
           if [ "$CREDENTIALS" != "true" ]; then
             echo "Cloudflare deploy not run. GitHub Actions secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DEPLOYED" = "success" ] && [ "$VERIFIED" = "success" ]; then
+            echo "Cloudflare deployment and production smoke tests succeeded." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$DEPLOYED" = "success" ]; then
-            echo "Cloudflare deploy completed. See smoke-test results above." >> "$GITHUB_STEP_SUMMARY"
+            echo "Cloudflare uploaded the deployment, but production smoke tests failed. Review the verification step." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Cloudflare deploy did not complete successfully. Review the job logs." >> "$GITHUB_STEP_SUMMARY"
           fi

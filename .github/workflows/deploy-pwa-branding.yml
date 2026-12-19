@@ -30,10 +30,10 @@ jobs:
           npm install --no-save sharp wrangler@4
           node --input-type=module <<'NODE'
           import sharp from 'sharp';
-          await sharp('public/aster-mark.svg').resize(180,180).png().toFile('public/aster-app-icon-v3-180.png');
-          await sharp('public/aster-mark.svg').resize(192,192).png().toFile('public/aster-app-icon-v3-192.png');
-          await sharp('public/aster-mark.svg').resize(512,512).png().toFile('public/aster-app-icon-v3-512.png');
-          await sharp('public/aster-mask.svg').resize(512,512).png().toFile('public/aster-app-mask-v3-512.png');
+          await sharp('public/aster-mark.svg').resize(180,180).withMetadata({ density: 73 }).png().toFile('public/aster-app-icon-v3-180.png');
+          await sharp('public/aster-mark.svg').resize(192,192).withMetadata({ density: 73 }).png().toFile('public/aster-app-icon-v3-192.png');
+          await sharp('public/aster-mark.svg').resize(512,512).withMetadata({ density: 73 }).png().toFile('public/aster-app-icon-v3-512.png');
+          await sharp('public/aster-mask.svg').resize(512,512).withMetadata({ density: 73 }).png().toFile('public/aster-app-mask-v3-512.png');
           console.log('Generated fresh versioned icons directly from ASTER website logo.');
           NODE
       - name: Ensure generated PNG icons are included in deployment

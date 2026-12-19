@@ -12,5 +12,9 @@ binding = "DB"
 database_name = "aster-signal-production-db"
 database_id = "face1a17-78f3-4520-82de-2b59a8964fc6"
 
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "50ca3e76-6e63-40ff-a6c6-78fe9316abd3"
+
 [triggers]
 crons = ["*/5 * * * *"]

@@ -353,7 +353,14 @@ if(path==="/api/account/username"&&method==="POST"){
  if(path==="/api/analysis"&&method==="GET"){
   const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);
   const row=await env.DB.prepare("SELECT symbol,price,source,fetched_at,candles_json FROM aster_market_cache WHERE symbol=?").bind(symbol).first();if(!row)return json({symbol,available:false,error:"No cached market data yet."},404);
-  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}const frames=await env.DB.prepare("SELECT interval,price,fetched_at,candles_json FROM aster_market_frames WHERE symbol=?").bind(symbol).all();const mtf={};for(const f of frames.results||[]){let cs=[];try{cs=JSON.parse(f.candles_json||"[]")}catch{}mtf[f.interval]=trendBias(cs)}return json({symbol,available:true,price:row.price,source:row.source,fetchedAt:row.fetched_at,multiTimeframe:{"15m":trendBias(candles),...mtf},...analyzeTradingSetup({symbol,candles})});
+  let candles=[];try{candles=JSON.parse(row.candles_json||"[]")}catch{}
+  const frames=await env.DB.prepare("SELECT interval,price,fetched_at,candles_json FROM aster_market_frames WHERE symbol=?").bind(symbol).all();
+  const mtf={},frameDetails={};
+  for(const f of frames.results||[]){let cs=[];try{cs=JSON.parse(f.candles_json||"[]")}catch{}const bias=trendBias(cs);mtf[f.interval]=bias;frameDetails[f.interval]={bias,source:"Twelve Data",fetchedAt:f.fetched_at,latestCandleAt:cs.at(-1)?.time||null,freshness:classifyFreshness(cs.at(-1)?.time||f.fetched_at)}}
+  const latest=await env.DB.prepare("SELECT analysis_json,created_at FROM aster_signals WHERE symbol=? ORDER BY created_at DESC LIMIT 1").bind(symbol).first();
+  let latestSignalReview=null;try{latestSignalReview=JSON.parse(latest?.analysis_json||"{}").review||null}catch{}
+  const setup=analyzeTradingSetup({symbol,candles});
+  return json({symbol,available:true,price:row.price,source:row.source,fetchedAt:row.fetched_at,freshness:classifyFreshness(candles.at(-1)?.time||row.fetched_at),multiTimeframe:{"15m":trendBias(candles),...mtf},frameDetails,latestSignalReview,latestSignalReviewAt:latest?.created_at||null,...setup});
  }
  if(path==="/api/backtest"&&method==="GET"){
   if(!me)return json({error:"Sign in to run a backtest."},401);const symbol=String(u.searchParams.get("symbol")||"XAUUSD").toUpperCase();if(!SYMBOLS.includes(symbol))return json({error:"Unsupported symbol."},400);

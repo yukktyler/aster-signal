@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-ui="ios27">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090b0d"><meta name="description" content="ASTER SIGNAL administrator setup and recovery">
+<link rel="icon" href="/aster-mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css">
+<title>Administrator Access · ASTER SIGNAL</title>
+<style>
+.admin-wrap{min-height:100vh;min-height:100dvh;padding:28px 18px calc(32px + env(safe-area-inset-bottom));display:grid;place-items:center}
+.admin-shell{width:min(980px,100%);margin:auto}.admin-brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}
+.admin-brand .brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:.12em}.admin-brand .brandmark{width:38px;height:38px}
+.admin-heading{margin:0 0 22px}.admin-heading h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.055em;margin:5px 0 8px}.admin-heading p{color:var(--muted);line-height:1.7;margin:0;max-width:680px}
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.admin-card{border:1px solid var(--line-strong);border-radius:24px;background:linear-gradient(145deg,rgba(29,35,42,.97),rgba(15,19,24,.98));box-shadow:var(--shadow-float);padding:24px;min-width:0}
+.admin-card h2{font-size:18px;margin:0 0 7px}.admin-card .desc{color:var(--muted);font-size:12px;line-height:1.7;min-height:42px;margin:0 0 18px}
+.admin-form{display:grid;gap:13px}.admin-form label{display:grid;gap:7px;color:var(--muted);font-size:11px;font-weight:700}.admin-form input{width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line-strong);border-radius:14px;background:#11161b;color:var(--ink)}
+.admin-form input:focus{outline:3px solid rgba(34,201,135,.16);border-color:var(--green)}.admin-form .btn{width:100%;margin-top:4px}
+.admin-status{min-height:18px;font-size:12px;line-height:1.6;color:var(--red);margin:12px 0 0}.admin-status.success{color:var(--green)}
+.admin-info{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.025);color:var(--muted);font-size:11px;line-height:1.7;margin:14px 0}
+.admin-footer{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:22px;font-size:12px}.admin-footer a{color:var(--green);text-decoration:none;font-weight:700}
+.admin-card.disabled{opacity:.62}.admin-pill{font-size:10px;letter-spacing:.12em;color:var(--green);font-weight:800;margin-bottom:9px}
+@media(max-width:700px){.admin-grid{grid-template-columns:1fr}.admin-card{padding:21px}.admin-card .desc{min-height:0}.admin-wrap{padding-left:14px;padding-right:14px}}
+body.light .admin-card{background:#fff}body.light .admin-form input{background:#fff;color:var(--ink)}
+</style></head>
+<body class="dark">
+<main class="admin-wrap"><div class="admin-shell">
+<header class="admin-brand"><div class="brand"><img class="brandmark" src="/aster-mark.svg" alt=""> <span>ASTER<small>S I G N A L</small></span></div><span class="tag">SECURE ADMIN ACCESS</span></header>
+<section class="admin-heading"><div class="kicker">OWNER CONTROL CENTER</div><h1>Administrator Setup &amp; Recovery</h1><p>Set up the first administrator once, or recover the original administrator account if its password is lost. These owner tools are separate from the trading workspace.</p></section>
+<div class="admin-grid">
+<section class="admin-card" id="setupCard"><div class="admin-pill">01 · FIRST-TIME SETUP</div><h2>Create First Administrator</h2><p class="desc">Available only while no administrator account exists. Requires the private owner setup key configured in Cloudflare.</p>
+<form class="admin-form" id="setupForm">
+<label>Owner Setup Key<input id="setupKey" type="password" autocomplete="off" required maxlength="512"></label>
+<label>Administrator Username<input id="setupUsername" type="text" minlength="3" maxlength="24" autocomplete="username" required></label>
+<label>Admin Password<input id="setupPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<label>Confirm Password<input id="setupConfirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<button class="btn primary" id="setupButton" type="submit">CREATE FIRST ADMIN</button></form><p class="admin-status" id="setupStatus" role="status" aria-live="polite"></p>
+<div class="admin-info" id="setupInfo">Checking administrator status…</div></section>
+<section class="admin-card" id="recoveryCard"><div class="admin-pill">02 · ACCOUNT RECOVERY</div><h2>Recover Administrator</h2><p class="desc">Reset the oldest existing administrator's password. This does not create another admin account.</p>
+<form class="admin-form" id="recoveryForm">
+<label>Admin Recovery Secret<input id="recoverySecret" type="password" autocomplete="off" required maxlength="512"></label>
+<label>New Admin Password<input id="recoveryPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<label>Confirm New Password<input id="recoveryConfirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<button class="btn primary" id="recoveryButton" type="submit">RESET ADMIN PASSWORD</button></form><p class="admin-status" id="recoveryStatus" role="status" aria-live="polite"></p>
+<div class="admin-info" id="recoveryInfo">Recovery requires ADMIN_RECOVERY_SECRET (at least 32 characters) in Cloudflare Worker secrets.</div></section>
+</div>
+<footer class="admin-footer"><a href="/">← Return to Login</a><a href="/dashboard">Open ASTER Workspace</a></footer>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+async function send(path,payload){const r=await fetch(path,{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed.");return d}
+function status(id,message,ok=false){$(id).classList.toggle("success",ok);$(id).textContent=message}
+async function loadStatus(){try{const r=await fetch("/api/admin/status",{credentials:"same-origin",cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to check admin status.");
+if(d.adminExists){$("setupForm").classList.add("hide");$("setupCard").classList.add("disabled");$("setupInfo").textContent="An administrator already exists. First-admin setup is permanently closed for this database. Use recovery if the original admin password was lost."}
+else if(!d.bootstrapConfigured){$("setupForm").classList.add("hide");$("setupCard").classList.add("disabled");$("setupInfo").textContent="Setup is not configured. Add ADMIN_BOOTSTRAP_KEY (or OWNER_SETUP_SECRET) in Cloudflare Worker → Settings → Variables and Secrets, then reload this page."}
+else $("setupInfo").textContent="No administrator exists. First-admin setup is available. Keep the owner setup key private.";
+if(!d.recoveryConfigured){$("recoveryForm").classList.add("hide");$("recoveryCard").classList.add("disabled");$("recoveryInfo").textContent="Recovery is not configured. Add ADMIN_RECOVERY_SECRET (minimum 32 characters) in Cloudflare Worker → Settings → Variables and Secrets, then reload this page."}
+else $("recoveryInfo").textContent=d.adminExists?"Recovery is configured and ready for the existing administrator.":"Recovery is configured, but an administrator must exist before recovery can run.";
+if(!d.adminExists)$("recoveryForm").classList.add("hide");
+}catch(e){status("setupStatus",e.message)}}
+$("setupForm").addEventListener("submit",async e=>{e.preventDefault();status("setupStatus","");const password=$("setupPassword").value;if(password!==$("setupConfirm").value){status("setupStatus","Passwords do not match.");return}
+const button=$("setupButton");button.disabled=true;button.textContent="CREATING…";try{const d=await send("/api/admin/bootstrap",{key:$("setupKey").value,username:$("setupUsername").value,password});status("setupStatus",d.message||"First administrator created. You can now sign in.",true);$("setupForm").reset();$("setupForm").classList.add("hide");$("setupInfo").textContent="First administrator has been created. Setup is now closed.";await loadStatus()}catch(err){status("setupStatus",err.message)}finally{button.disabled=false;button.textContent="CREATE FIRST ADMIN"}});
+$("recoveryForm").addEventListener("submit",async e=>{e.preventDefault();status("recoveryStatus","");const password=$("recoveryPassword").value;if(password!==$("recoveryConfirm").value){status("recoveryStatus","Passwords do not match.");return}
+const button=$("recoveryButton");button.disabled=true;button.textContent="RESETTING…";try{const d=await send("/api/admin/recover",{recoverySecret:$("recoverySecret").value,newPassword:password});status("recoveryStatus","Password reset for "+(d.username||"the first administrator")+". All sessions for this account were revoked. Return to Login and sign in.",true);$("recoveryForm").reset()}catch(err){status("recoveryStatus",err.message)}finally{button.disabled=false;button.textContent="RESET ADMIN PASSWORD"}});
+(async()=>{try{const r=await fetch("/api/auth/me",{credentials:"same-origin"});const d=await r.json();if(d.user?.role==="admin"){$("adminBrand")?.classList.add("hide")}}catch{}await loadStatus()})();
+</script></body></html>

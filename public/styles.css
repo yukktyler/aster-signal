@@ -142,3 +142,57 @@ body.dark .menu-trigger:hover,body.dark .drawer-close:hover{background:#1a2c21}
 }
 @media(max-width:380px){.main{padding-left:13px;padding-right:13px}.top{margin:0 -13px;padding:0 13px}.welcome{align-items:flex-start}.welcome>.btn{padding:0 11px}.card{padding:14px}.page-heading h1{font-size:26px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+
+/* ASTER SIGNAL · Black Chrome / Silver premium identity */
+:root{
+ color-scheme:dark;
+ --bg:#090b0d;--surface:rgba(22,25,30,.92);--surface-solid:#15191e;--surface-2:#1d2228;
+ --line:#ffffff17;--line-strong:#ffffff2b;--ink:#f2f4f6;--muted:#929ba5;
+ --green:#18bd79;--green-2:#0e9d63;--green-soft:#123a2a;--red:#ed6874;--amber:#c1a16a;
+ --shadow:0 14px 38px rgba(0,0,0,.24);--shadow-float:0 24px 75px rgba(0,0,0,.58);
+}
+html,body{background:#090b0d;color:#f2f4f6}
+body:not(.light){color-scheme:dark}
+.top{border-bottom-color:#ffffff16;background:rgba(9,11,13,.78)}
+.brand{color:#f5f6f8}
+.brandmark{width:38px;height:38px;filter:drop-shadow(0 2px 8px #aeb8c333)}
+.menu-trigger,.drawer-close{border-color:#ffffff20;background:linear-gradient(145deg,#252a30,#14171b);color:#e8edf1;box-shadow:0 5px 16px #0005}
+.menu-trigger:hover,.drawer-close:hover{background:#30363d;border-color:#c5cbd255}
+.page-heading .kicker{color:#c3c9d0}
+.card,.authbox{border-color:#ffffff18;background:linear-gradient(145deg,#1b2026,#121519);box-shadow:var(--shadow)}
+.btn,.control,.field input,.field select,.auth input{border-color:#ffffff24;background:#1c2127;color:#f2f4f6}
+.btn:hover,.control:hover{border-color:#c5cbd277;background:#252b32}
+.btn.primary{border-color:#18bd79;background:linear-gradient(135deg,#20c985,#0b965d);color:#06170f;box-shadow:0 6px 20px #13b97830}
+.btn.primary:hover{background:#22d18b}
+.btn.logout,.error{color:#ed6874}
+.notice,.tag{border-color:#ffffff18;background:#1c2228;color:#aeb7c0}
+.tag{color:#d5dbe1}
+.auth{background:radial-gradient(ellipse at 50% 0%,#27313a 0,transparent 48%),#090b0d}
+.authbox{background:rgba(20,24,29,.94);backdrop-filter:blur(28px)}
+.authbox .brand{color:#f6f7f9}
+.drawer{border-color:#ffffff20;background:rgba(19,22,27,.94)}
+.drawer-head{border-bottom-color:#ffffff18}
+.nav button{color:#b7c0c9}
+.nav button:hover{background:#ffffff0c;color:#fff}
+.nav button.active{border-color:#ffffff22;background:linear-gradient(110deg,#ffffff17,#ffffff08);color:#fff}
+.drawer-bottom{border-top-color:#ffffff18}
+.drawer-bottom .btn{background:#ffffff09}
+.table th{background:#20262c;color:#aeb7c0}
+.table td{border-bottom-color:#ffffff12}
+.table tbody tr:hover td{background:#ffffff08}
+.field input:focus,.field select:focus,.auth input:focus{border-color:#18bd79;box-shadow:0 0 0 4px #18bd791b}
+.control:focus-visible,.btn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #c5cbd244}
+body.light{color-scheme:light;--bg:#f3f4f5;--surface:rgba(255,255,255,.92);--surface-solid:#fff;--surface-2:#edf0f2;--line:#e2e5e8;--line-strong:#d2d7dc;--ink:#20252b;--muted:#78818a;--green:#11895b;--green-2:#087449;--green-soft:#e6f5ed;--red:#d65360;--shadow:0 12px 34px rgba(20,30,40,.06);--shadow-float:0 22px 70px rgba(20,30,40,.16)}
+body.light,body.light .auth{background:var(--bg);color:var(--ink)}
+body.light .top{background:rgba(248,249,250,.82);border-color:var(--line)}
+body.light .card,body.light .authbox{background:#fff;border-color:var(--line)}
+body.light .drawer{background:rgba(255,255,255,.94);border-color:var(--line)}
+body.light .control,body.light .btn,body.light .menu-trigger,body.light .drawer-close,body.light .field input,body.light .field select,body.light .auth input{background:#fff;color:var(--ink);border-color:var(--line-strong)}
+body.light .notice,body.light .tag{background:#f3f5f6;border-color:var(--line);color:var(--muted)}
+body.light .nav button{color:#58616a}
+body.light .nav button.active{background:#edf0f2;border-color:#dce1e5;color:#172027}
+body.light .table th{background:#f0f2f4}
+body.light .table tbody tr:hover td{background:#f6f7f8}
+body.light .auth{background:radial-gradient(ellipse at 50% 0%,#e5e9ed 0,transparent 48%),var(--bg)}
+@media(max-width:760px){.brandmark{width:36px;height:36px}.top{height:68px}}

@@ -4,6 +4,11 @@ export function validateUsername(value){
  if(!/^[a-z0-9_]{3,24}$/.test(username))return {ok:false,reason:"Username must be 3–24 characters using letters, numbers, or underscores."};
  return {ok:true,username};
 }
+export function validatePassword(password,{minimum=8,maximum=128}={}){
+ const p=String(password||"");
+ if(p.length<minimum||p.length>maximum)return {ok:false,reason:"Password must be between "+minimum+" and "+maximum+" characters."};
+ return {ok:true,password:p};
+}
 export function validateCredentials(email,password,{minimum=8,maximum=128}={}){
  const e=String(email||"").trim().toLowerCase(),p=String(password||"");
  if(e.length>254||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))return {ok:false,reason:"Use a valid email address."};

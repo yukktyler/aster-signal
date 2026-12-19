@@ -36,6 +36,8 @@ jobs:
           await sharp('public/aster-mask.svg').resize(512,512).png().toFile('public/aster-app-mask-512.png');
           console.log('Generated fresh versioned icons directly from ASTER website logo.');
           NODE
+      - name: Ensure generated PNG icons are included in deployment
+        run: git add -f public/aster-app-icon-180.png public/aster-app-icon-192.png public/aster-app-icon-512.png public/aster-app-mask-512.png
       - name: Deploy PWA branding assets to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:

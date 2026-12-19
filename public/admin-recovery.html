@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-ui="ios27">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090b0d">
+<meta name="description" content="ASTER SIGNAL administrator account recovery">
+<title>Admin Recovery · ASTER SIGNAL</title>
+<link rel="icon" href="/aster-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<style>
+.recovery-wrap{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 18px calc(28px + env(safe-area-inset-bottom))}
+.recovery-card{width:min(460px,100%);padding:30px;border:1px solid var(--line-strong);border-radius:30px;background:linear-gradient(145deg,rgba(29,35,42,.97),rgba(15,19,24,.98));box-shadow:var(--shadow-float)}
+.recovery-card .brand{margin-bottom:26px}
+.recovery-card h1{margin:0 0 9px;font-size:29px;line-height:1.1;letter-spacing:-.055em}
+.recovery-card .intro{margin:0 0 22px;color:var(--muted);font-size:12px;line-height:1.7}
+.recovery-form{display:grid;gap:14px}
+.recovery-form label{display:grid;gap:8px;color:#aab3bc;font-size:11px;font-weight:700}
+.recovery-form input{width:100%;min-height:50px;padding:0 15px;border:1px solid var(--line-strong);border-radius:15px;background:#11161b;color:var(--ink)}
+.recovery-form input:focus{outline:3px solid rgba(34,201,135,.16);border-color:var(--green)}
+.recovery-form .btn{width:100%;margin-top:5px}
+.recovery-status{min-height:18px;margin:13px 0 0;color:var(--red);font-size:12px;line-height:1.6}
+.recovery-status.success{color:var(--green)}
+.recovery-back{display:block;margin-top:18px;text-align:center;color:var(--green);font-size:12px;font-weight:700;text-decoration:none}
+.recovery-back:hover{text-decoration:underline}
+@media(max-width:480px){.recovery-card{padding:25px 21px;border-radius:26px}.recovery-card h1{font-size:26px}}
+body.light .recovery-card{background:#fff}
+body.light .recovery-form label{color:#64717d}
+body.light .recovery-form input{background:#fff;color:var(--ink)}
+</style>
+</head>
+<body>
+<main class="recovery-wrap">
+<section class="recovery-card" aria-labelledby="recoveryTitle">
+<div class="brand"><img class="brandmark" src="/aster-mark.svg" alt=""> <span>ASTER<small>S I G N A L</small></span></div>
+<div class="kicker">SECURE ACCOUNT ACCESS</div>
+<h1 id="recoveryTitle">Admin Recovery</h1>
+<p class="intro">Reset the password for the oldest existing administrator account using the recovery secret configured by the owner. This does not create a new admin account.</p>
+<form id="recoveryForm" class="recovery-form">
+<label>Recovery Secret
+<input id="recoverySecret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" required>
+</label>
+<label>New Admin Password
+<input id="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+</label>
+<label>Confirm New Password
+<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+</label>
+<button id="resetButton" class="btn primary" type="submit">RESET ADMIN PASSWORD</button>
+</form>
+<p id="recoveryStatus" class="recovery-status" role="status" aria-live="polite"></p>
+<a class="recovery-back" href="/">Return to Login</a>
+</section>
+</main>
+<script>
+const form=document.getElementById("recoveryForm");
+const statusEl=document.getElementById("recoveryStatus");
+const button=document.getElementById("resetButton");
+form.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const secret=document.getElementById("recoverySecret").value;
+ const password=document.getElementById("newPassword").value;
+ const confirmation=document.getElementById("confirmPassword").value;
+ statusEl.classList.remove("success");
+ statusEl.textContent="";
+ if(password.length<8||password.length>128){statusEl.textContent="Password must be 8–128 characters.";return}
+ if(password!==confirmation){statusEl.textContent="The passwords do not match.";return}
+ button.disabled=true;
+ button.textContent="RESETTING…";
+ try{
+  const response=await fetch("/api/admin/recover",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({recoverySecret:secret,newPassword:password})});
+  let result={};try{result=await response.json()}catch{}
+  if(!response.ok)throw new Error(result.error||"Admin recovery failed. Please try again.");
+  statusEl.classList.add("success");
+  statusEl.textContent="Password reset successfully for "+String(result.username||"the first administrator")+". All sessions for this account were signed out. Return to Login and sign in with the new password.";
+  document.getElementById("recoverySecret").value="";
+  document.getElementById("newPassword").value="";
+  document.getElementById("confirmPassword").value="";
+ }catch(error){statusEl.textContent=error.message||"Unable to complete recovery."}
+ finally{button.disabled=false;button.textContent="RESET ADMIN PASSWORD"}
+});
+</script>
+</body>
+</html>

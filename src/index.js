@@ -493,6 +493,12 @@ if(path==="/api/admin/users"&&method==="POST"){
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url);
+  const routeAssets={"/admin":"/index.html","/dashboard":"/index.html","/signup":"/index.html","/admin-recovery":"/admin-recovery.html"};
+  const routeAsset=routeAssets[url.pathname];
+  if(routeAsset&&(req.method==="GET"||req.method==="HEAD")){
+   const assetUrl=new URL(routeAsset,url.origin);assetUrl.search=url.search;
+   return withSecurityHeaders(await env.ASSETS.fetch(new Request(assetUrl,req)));
+  }
   if(url.pathname.startsWith("/api/")){
    if(!env.DB)return withSecurityHeaders(json({error:"Database binding unavailable."},503));
    if(!["GET","HEAD","OPTIONS"].includes(req.method)){

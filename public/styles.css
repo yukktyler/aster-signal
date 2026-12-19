@@ -185,3 +185,8 @@ body.light select{color-scheme:light}
  .authbox{padding:24px 18px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Dedicated authentication route links */
+.auth-route-links{display:flex;justify-content:center;margin:14px 0 0!important}
+.auth-route-links a{color:var(--green);font-size:12px;font-weight:700;text-decoration:none}
+.auth-route-links a:hover{text-decoration:underline}

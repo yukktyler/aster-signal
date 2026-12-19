@@ -296,7 +296,7 @@ if(path==="/api/account/username"&&method==="POST"){
   const uid=id();await env.DB.prepare("INSERT INTO aster_users(id,username,email,password_hash,role,membership_status) VALUES(?,?,?,?,\'admin\',\'lifetime\')").bind(uid,username,internalEmail,await passwordHash(pw)).run();
   await audit(env,uid,"ADMIN_BOOTSTRAP",username);return json({ok:true,message:"Admin created. Sign in normally."},201);
  }
- const publicApiPaths=new Set(["/api/health","/api/auth/register","/api/auth/login","/api/auth/logout","/api/auth/me","/api/admin/bootstrap","/api/markets"]);
+ const publicApiPaths=new Set(["/api/health","/api/auth/register","/api/auth/login","/api/auth/logout","/api/auth/me","/api/admin/bootstrap","/api/admin/status","/api/markets"]);
  if(path.startsWith("/api/")&&!me&&!publicApiPaths.has(path))return json({error:"Authentication required."},401);
  if(me&&path!=="/api/auth/me"&&path!=="/api/auth/logout"&&membershipBlocked(me))return json({error:"Your trial or membership has expired or is suspended. Contact an administrator to restore access."},403);
  if(path==="/api/markets"&&method==="GET"){
@@ -493,7 +493,7 @@ if(path==="/api/admin/users"&&method==="POST"){
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url);
-  const routeAssets={"/admin":"/index.html","/dashboard":"/index.html","/signup":"/index.html","/admin-recovery":"/admin-recovery.html"};
+  const routeAssets={"/admin":"/admin.html","/dashboard":"/index.html","/signup":"/index.html","/admin-recovery":"/admin-recovery.html"};
   const routeAsset=routeAssets[url.pathname];
   if(routeAsset&&(req.method==="GET"||req.method==="HEAD")){
    const assetUrl=new URL(routeAsset,url.origin);assetUrl.search=url.search;

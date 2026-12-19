@@ -102,7 +102,7 @@ async function aiReview(env,symbol,analysis){
  const ruleEligible=analysis.valid===true&&Number(analysis.score)>=70;
  if(!env.OPENAI_API_KEY)return {
   approved:ruleEligible,mode:"RULE_BASED",summary:analysis.reason||"No rule-based summary available.",
-  trend:analysis.multiTimeFrame||analysis.multiTimeframe||{},confirmed:evidence.confirmed,
+  trend:Object.entries(analysis.multiTimeframe||{}).map(([k,v])=>k+" "+v).join(" · ")||"Unavailable",confirmed:evidence.confirmed,
   conflicts:evidence.waiting,riskNotes:["AI provider is not configured; this is a deterministic rules-only review.","No broker execution is performed."],
   reason:ruleEligible?"Passed deterministic setup gates.":"Did not pass deterministic setup gates."
  };

@@ -69,6 +69,8 @@ jobs:
           PY
       - name: Check menu-only username/password UI contract
         run: node scripts/check-ui-contract.mjs
+      - name: Check production deployment safety gate
+        run: node scripts/check-release-gate.mjs
       - name: Check inline browser JavaScript syntax
         run: |
           python3 - <<'PY'

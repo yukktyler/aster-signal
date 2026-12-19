@@ -42,6 +42,7 @@ jobs:
             "migrations/0004_delivery_monitor.sql",
             "migrations/0005_security_rate_limits.sql",
             "migrations/0006_username_auth.sql",
+            "migrations/0007_tp4_tp5_targets.sql",
           ]
           for path in migrations:
             sql=open(path,encoding="utf-8").read()
@@ -49,17 +50,22 @@ jobs:
             assert "DROP TABLE" not in upper and "TRUNCATE" not in upper, path
             if path == "migrations/0006_username_auth.sql":
               db.execute("INSERT INTO aster_users(id,email,password_hash) VALUES('migration-check','migration-check@example.test','hash')")
+            if path == "migrations/0007_tp4_tp5_targets.sql":
+              db.execute("""INSERT INTO aster_signals(id,symbol,direction,timeframe,entry,stop_loss,tp1,tp2,tp3,status,grade,confidence,rationale,created_at,expires_at)
+                VALUES('tp-migration-check','XAUUSD','BUY','15m',100,99,101,102,103,'ACTIVE','B',75,'migration test',CURRENT_TIMESTAMP,datetime('now','+1 hour'))""")
             db.executescript(sql)
-            if path != "migrations/0006_username_auth.sql":
+            if path not in ("migrations/0006_username_auth.sql","migrations/0007_tp4_tp5_targets.sql"):
               db.executescript(sql)
           assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0]==1
           assert db.execute("SELECT value FROM settings WHERE key='scanner_enabled'").fetchone()[0]=="1"
           assert db.execute("SELECT setting_value FROM aster_settings WHERE setting_key='scanner_enabled'").fetchone()[0]=="1"
           assert db.execute("SELECT username FROM aster_users WHERE id='migration-check'").fetchone()[0].startswith("user_")
+          assert db.execute("SELECT tp4,tp5 FROM aster_signals WHERE id='tp-migration-check'").fetchone()==(104.0,105.0)
+          assert {"tp4_hit_at","tp5_hit_at"}.issubset({row[1] for row in db.execute("PRAGMA table_info(aster_signals)")})
           expected={"aster_users","aster_sessions","aster_signals","aster_signal_events","aster_market_cache","aster_scan_runs","aster_settings","aster_audit","aster_login_attempts","aster_market_frames","aster_notifications","aster_push_subscriptions","aster_notification_preferences","aster_delivery_logs","aster_rate_limits"}
           actual={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           assert expected.issubset(actual), expected-actual
-          print("Core + package migrations are additive/idempotent, preserve legacy rows, and import settings.")
+          print("Core + package migrations are additive, preserve legacy rows, import settings, and safely backfill TP4/TP5.")
           PY
       - name: Check menu-only username/password UI contract
         run: node scripts/check-ui-contract.mjs

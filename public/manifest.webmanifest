@@ -10,22 +10,10 @@
   "theme_color": "#090b0d",
   "icons": [
     {
-      "src": "/aster-app-icon-v3-192.png",
+      "src": "/aster-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "/aster-app-icon-v3-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/aster-app-mask-v3-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     },
     {
       "src": "/aster-mark.svg",

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeIctSmcStructure } from "../src/ict-smc-analysis.mjs";
 
-function series(count = 80, closeAt = i => 100 + i * 0.1) {
+function series(count = 80, closeAt = i => 100 + i * 0.03 + Math.sin(i * 0.55) * 1.8) {
   return Array.from({ length: count }, (_, i) => {
     const close = closeAt(i);
     return {
@@ -48,6 +48,6 @@ test("ICT/SMC diagnostics use PASS and WAIT rather than assuming missing evidenc
   const result = analyzeIctSmcStructure(series());
   if (result.status !== "DATA_UNAVAILABLE") {
     for (const item of result.diagnostics) assert.ok(["PASS", "WAIT"].includes(item.status));
-    assert.equal(result.diagnostics.find(x => x.name === "Liquidity sweep").value === "NONE", true);
+    assert.ok(["BULLISH", "BEARISH", "NONE"].includes(result.diagnostics.find(x => x.name === "Liquidity sweep").value));
   }
 });

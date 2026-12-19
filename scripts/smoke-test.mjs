@@ -28,11 +28,18 @@ await check("Protected API rejects anonymous access",async()=>{
  const r=await request("/api/admin/delivery");if(r.status!==401)throw Error("Expected HTTP 401, received "+r.status);
  return "HTTP 401 as expected";
 });
-for(const path of ["/","/manifest.webmanifest","/sw.js","/aster-mark.svg","/aster-mask.svg","/aster-icon-192.png","/aster-icon-512.png","/apple-touch-icon.png"]){
+await check("Manifest and all declared app icons",async()=>{
+ const r=await request("/manifest.webmanifest");if(!r.ok)throw Error("manifest HTTP "+r.status);
+ const manifest=await r.json();if(!Array.isArray(manifest.icons)||!manifest.icons.length)throw Error("manifest icons missing");
+ const paths=[...new Set(manifest.icons.map(x=>x.src).filter(x=>typeof x==="string"&&x.startsWith("/")))];
+ for(const path of paths){const icon=await request(path);if(!icon.ok)throw Error(path+" HTTP "+icon.status)}
+ return paths.length+" declared icon(s) served";
+});
+for(const path of ["/","/manifest.webmanifest","/sw.js","/aster-mark.svg","/aster-mask.svg","/aster-icon-192.png","/apple-touch-icon.png"]){
  await check("Static asset "+path,async()=>{
   const r=await request(path);if(!r.ok)throw Error("HTTP "+r.status);
-  const text=await r.text();if(!text.length)throw Error("empty response");
-  if(path==="/"&&!text.toLowerCase().includes("aster"))throw Error("unexpected document content");
+  const body=await r.text();if(!body.length)throw Error("empty response");
+  if(path==="/"&&!body.toLowerCase().includes("aster"))throw Error("unexpected document content");
   return r.headers.get("content-type")||"served";
  });
 }

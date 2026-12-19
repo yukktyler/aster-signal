@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ASTER SIGNAL maskable app icon">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#65ffc0"/><stop offset="1" stop-color="#18a96b"/></linearGradient></defs>
-<rect width="512" height="512" fill="#07110e"/>
-<circle cx="256" cy="256" r="208" fill="none" stroke="#244b37" stroke-width="8"/>
-<path d="M256 92 296 216 420 256 296 296 256 420 216 296 92 256 216 216Z" fill="url(#g)"/>
-<path d="m256 170 24 62 62 24-62 24-24 62-24-62-62-24 62-24Z" fill="#e8fff4"/>
-<circle cx="256" cy="256" r="13" fill="#07110e"/>
-<path d="M365 110 381 151 422 167 381 183 365 224 349 183 308 167 349 151Z" fill="#42e69a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ASTER SIGNAL app icon">
+<defs><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#aab3bd"/><stop offset="1" stop-color="#f5f7fa"/></linearGradient><linearGradient id="e"><stop stop-color="#43f4ad"/><stop offset="1" stop-color="#07965c"/></linearGradient></defs>
+<rect width="512" height="512" fill="#090b0d"/><circle cx="256" cy="256" r="210" fill="none" stroke="#ffffff25" stroke-width="8"/>
+<path d="M112 398 235 105q12-27 33 0l132 293h-77l-85-207-73 207Z" fill="url(#c)"/>
+<path d="m213 308 54-111 48 111Z" fill="#10151a"/>
+<path d="M87 326C130 203 300 123 420 174M91 341C195 396 342 351 421 253" fill="none" stroke="url(#e)" stroke-width="10" stroke-linecap="round"/>
+<path d="M340 194v-50m35 50v-72m35 72v-94" stroke="#20d98a" stroke-width="11" stroke-linecap="round"/>
 </svg>

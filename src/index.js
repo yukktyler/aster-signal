@@ -90,11 +90,36 @@ async function marketSnapshot(env,symbol,interval="15min",outputsize=240){
  return {symbol,provider,price:last.close,changePct:prev.close?(last.close-prev.close)/prev.close*100:0,candles,source:"Twelve Data",fetchedAt:now(),quality};
 }
 async function aiReview(env,symbol,analysis){
- if(!env.OPENAI_API_KEY)return {approved:analysis.score>=70,reason:"Rule-based review; AI key not configured."};
- const prompt="Review this trading setup for obvious logical or risk errors. Do not invent market facts. Reply JSON only: {approved:boolean,reason:string}. Setup: "+JSON.stringify({symbol,...analysis});
- const res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+env.OPENAI_API_KEY,"content-type":"application/json"},body:JSON.stringify({model:env.OPENAI_MODEL||"gpt-4o-mini",temperature:0,response_format:{type:"json_object"},messages:[{role:"system",content:"You are a cautious trading risk reviewer, not a signal generator."},{role:"user",content:prompt}]}),signal:AbortSignal.timeout(18000)});
+ const diagnostics=analysis.diagnostics||[];
+ const evidence={
+  symbol,direction:analysis.direction,score:analysis.score,grade:analysis.grade,
+  entry:analysis.entry,stopLoss:analysis.sl,targets:{tp1:analysis.tp1,tp2:analysis.tp2,tp3:analysis.tp3,tp4:analysis.tp4,tp5:analysis.tp5},
+  timeframe:analysis.timeframe,multiTimeframe:analysis.multiTimeframe||{},
+  indicators:analysis.indicators||{},
+  confirmed:diagnostics.filter(x=>x.status==="PASS").map(x=>x.name),
+  waiting:diagnostics.filter(x=>x.status!=="PASS").map(x=>x.name)
+ };
+ const ruleEligible=analysis.valid===true&&Number(analysis.score)>=70;
+ if(!env.OPENAI_API_KEY)return {
+  approved:ruleEligible,mode:"RULE_BASED",summary:analysis.reason||"No rule-based summary available.",
+  trend:analysis.multiTimeFrame||analysis.multiTimeframe||{},confirmed:evidence.confirmed,
+  conflicts:evidence.waiting,riskNotes:["AI provider is not configured; this is a deterministic rules-only review.","No broker execution is performed."],
+  reason:ruleEligible?"Passed deterministic setup gates.":"Did not pass deterministic setup gates."
+ };
+ const prompt="Analyze this candidate using ONLY the supplied evidence. Never invent prices, candles, news, order flow, or confirmations. If a field is absent, say unavailable. You are a second opinion, not the signal generator. Do not alter any price levels. Return JSON with: approved (boolean), summary (one concise paragraph), trend (string), structure (string), liquidity (string), momentum (string), conflicts (array of strings), riskNotes (array of strings), reason (string). The server's deterministic validity and score are authoritative; approve only if serverEligible is true and the evidence has no material contradiction. Evidence: "+JSON.stringify({...evidence,serverEligible:ruleEligible});
+ const res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+env.OPENAI_API_KEY,"content-type":"application/json"},body:JSON.stringify({model:env.OPENAI_MODEL||"gpt-4o-mini",temperature:0,response_format:{type:"json_object"},messages:[{role:"system",content:"You are ASTER SIGNAL's evidence-grounded trading analyst. Be conservative, concise, and explicit about uncertainty. Never generate a trade or override deterministic server rules."},{role:"user",content:prompt}]}),signal:AbortSignal.timeout(18000)});
  if(!res.ok)throw new Error("AI review service returned "+res.status);
- const d=await res.json();return JSON.parse(d.choices?.[0]?.message?.content||'{"approved":false,"reason":"No AI result"}');
+ const d=await res.json();let parsed;
+ try{parsed=JSON.parse(d.choices?.[0]?.message?.content||"{}")}catch{throw new Error("AI review returned invalid JSON")}
+ const clean=(value,max=500)=>typeof value==="string"?value.slice(0,max):"Unavailable";
+ const list=value=>Array.isArray(value)?value.filter(x=>typeof x==="string").slice(0,6).map(x=>x.slice(0,240)):[];
+ return {
+  approved:ruleEligible&&parsed.approved===true,mode:"AI_EVIDENCE_REVIEW",
+  summary:clean(parsed.summary),trend:clean(parsed.trend),structure:clean(parsed.structure),
+  liquidity:clean(parsed.liquidity),momentum:clean(parsed.momentum),
+  confirmed:evidence.confirmed,conflicts:list(parsed.conflicts),riskNotes:list(parsed.riskNotes),
+  reason:clean(parsed.reason)
+ };
 }
 async function saveSnapshot(env,s){
  await env.DB.prepare("INSERT INTO aster_market_cache(symbol,price,change_pct,source,fetched_at,candles_json) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET price=excluded.price,change_pct=excluded.change_pct,source=excluded.source,fetched_at=excluded.fetched_at,candles_json=excluded.candles_json")

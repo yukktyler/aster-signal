@@ -25,6 +25,8 @@ test("trading engine does not publish an ordinary trend as a confirmed setup", (
   assert.equal(result.valid, false);
   assert.ok(result.score < 70 || result.reason.includes("15m only"));
   assert.ok(Array.isArray(result.diagnostics));
+  assert.ok(result.ictSmc);
+  assert.ok(result.diagnostics.some(item => item.name.startsWith("ICT/SMC ·")));
 });
 
 test("a valid BUY setup exposes five strictly ascending targets at 1R through 5R", () => {

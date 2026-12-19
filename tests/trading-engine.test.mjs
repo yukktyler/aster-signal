@@ -61,3 +61,17 @@ test("historical backtest is deterministic and reports excluded execution costs"
   assert.equal(result.assumptions.data, "Cached 15m candles only");
   assert.ok(Number.isFinite(result.totalR));
 });
+
+test("five-target backtest allocates 20 percent at each target and completes at TP5", () => {
+  const history = candles(240);
+  const analyze = ({ candles: prefix }) => prefix.length !== 211 ? { valid: false } : {
+    valid: true, direction: "BUY", entry: 100, sl: 99,
+    tp1: 101, tp2: 102, tp3: 103, tp4: 104, tp5: 105
+  };
+  const result = runHistoricalBacktest(history, analyze);
+  assert.equal(result.trades, 1);
+  assert.equal(result.recent[0].outcome, "TP5");
+  assert.equal(result.recent[0].targetsHit, 5);
+  assert.equal(result.totalR, 3);
+  assert.match(result.assumptions.partialExits, /TP5/);
+});

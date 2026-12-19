@@ -7,7 +7,7 @@ const candle = (close, high=close, low=close, time="2026-01-01 00:00:00") => ({
 });
 const setup = () => ({
   valid: true, direction: "BUY", entry: 100, sl: 99,
-  tp1: 101, tp2: 102, tp3: 103
+  tp1: 101, tp2: 102, tp3: 103, tp4: 104, tp5: 105
 });
 const analyzer = () => setup();
 
@@ -19,12 +19,12 @@ test("trendBias identifies rising and flat markets", () => {
   assert.equal(trendBias(rising.slice(0, 40)), "UNAVAILABLE");
 });
 
-test("backtest records 2.25R for all three partial targets", () => {
-  const rows = Array.from({length: 213}, (_, i) => candle(100, i === 211 ? 104 : 100, 100, `2026-01-01 00:${String(i).padStart(2,"0")}:00`));
+test("backtest records 3R for all five partial targets", () => {
+  const rows = Array.from({length: 213}, (_, i) => candle(100, i === 211 ? 106 : 100, 100, `2026-01-01 00:${String(i).padStart(2,"0")}:00`));
   const result = runHistoricalBacktest(rows, analyzer);
   assert.equal(result.trades, 1);
-  assert.equal(result.recent[0].outcome, "TP3");
-  assert.equal(result.recent[0].resultR, 2.25);
+  assert.equal(result.recent[0].outcome, "TP5");
+  assert.equal(result.recent[0].resultR, 3);
 });
 
 test("backtest conservatively prioritizes stop when stop and targets touch together", () => {

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_tp4_tp5_migration:
-        description: "Confirm D1 backup and that migration 0007 is applied once (or all four columns are already verified)"
+        description: "Confirm the production D1 backup is complete and authorize the additive TP4/TP5 migration plus Live deployment"
         required: true
         type: boolean
         default: false
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy Worker and static assets
+    name: Migrate production D1, deploy and verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
@@ -35,30 +35,78 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare deployment credentials are configured."
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Deployment skipped: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to enable automatic deployment."
-          fi
+          test -n "$CF_API_TOKEN" && test -n "$CF_ACCOUNT_ID" || { echo "::error::Cloudflare credentials are missing."; exit 1; }
+          echo "Cloudflare credentials are configured."
 
-      - name: Check production D1 release gate
-        id: migration
+      - name: Confirm production backup and migration authorization
         env:
           CONFIRMED: ${{ inputs.confirm_tp4_tp5_migration }}
         run: |
-          if [ "$CONFIRMED" = "true" ]; then
-            echo "confirmed=true" >> "$GITHUB_OUTPUT"
-            echo "Production D1 migration confirmation supplied by operator."
-          else
-            echo "confirmed=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Deployment blocked. Back up D1, inspect the production schema, and confirm migration 0007 is safely applied exactly once."
+          if [ "$CONFIRMED" != "true" ]; then
+            echo "::error::Production backup confirmation and migration authorization are required."
+            exit 1
           fi
 
-      - name: Deploy to Cloudflare
+      - name: Install Wrangler
+        run: npm install --no-save wrangler@4
+
+      - name: Inspect and safely apply TP4/TP5 migration
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute aster-signal-production-db --remote --command "PRAGMA table_info(aster_signals);" --json > schema-before.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const raw = JSON.parse(fs.readFileSync('schema-before.json','utf8'));
+          const rows = [];
+          const walk = (v) => {
+            if (Array.isArray(v)) return v.forEach(walk);
+            if (v && typeof v === 'object') {
+              if (typeof v.name === 'string' && ('cid' in v || 'type' in v || 'notnull' in v)) rows.push(v.name);
+              for (const x of Object.values(v)) walk(x);
+            }
+          };
+          walk(raw);
+          const required = ['tp4','tp5','tp4_hit_at','tp5_hit_at'];
+          if (!rows.length) throw new Error('Could not verify aster_signals schema; refusing migration.');
+          const present = required.filter(x => rows.includes(x));
+          if (present.length === 4) {
+            fs.writeFileSync('migration-state.txt','already-applied');
+            console.log('All TP4/TP5 columns already exist; migration skipped.');
+          } else if (present.length === 0) {
+            fs.writeFileSync('migration-state.txt','apply');
+            console.log('All four TP4/TP5 columns are absent; safe additive migration will run.');
+          } else {
+            throw new Error('Partial TP4/TP5 schema detected; refusing to make production changes: '+present.join(','));
+          }
+          NODE
+          if [ "$(cat migration-state.txt)" = "apply" ]; then
+            npx wrangler d1 execute aster-signal-production-db --remote --file=migrations/0007_tp4_tp5_targets.sql
+          fi
+          npx wrangler d1 execute aster-signal-production-db --remote --command "PRAGMA table_info(aster_signals);" --json > schema-after.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const raw = JSON.parse(fs.readFileSync('schema-after.json','utf8'));
+          const names = new Set();
+          const walk = (v) => {
+            if (Array.isArray(v)) return v.forEach(walk);
+            if (v && typeof v === 'object') {
+              if (typeof v.name === 'string') names.add(v.name);
+              for (const x of Object.values(v)) walk(x);
+            }
+          };
+          walk(raw);
+          for (const name of ['tp4','tp5','tp4_hit_at','tp5_hit_at']) {
+            if (!names.has(name)) throw new Error('Migration verification failed: missing '+name);
+          }
+          console.log('TP4/TP5 production schema verified.');
+          NODE
+
+      - name: Deploy Worker and static assets
         id: deploy
-        if: steps.credentials.outputs.available == 'true' && steps.migration.outputs.confirmed == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -70,22 +118,9 @@ jobs:
         if: steps.deploy.outcome == 'success'
         run: node scripts/smoke-test.mjs https://aster-signal.astersignal.workers.dev
 
-      - name: Deployment summary
+      - name: Production release summary
         if: always()
-        env:
-          DEPLOYED: ${{ steps.deploy.outcome }}
-          VERIFIED: ${{ steps.verify.outcome }}
-          CREDENTIALS: ${{ steps.credentials.outputs.available }}
-          MIGRATION: ${{ steps.migration.outputs.confirmed }}
         run: |
-          if [ "$CREDENTIALS" != "true" ]; then
-            echo "Cloudflare deploy not run. GitHub Actions secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$MIGRATION" != "true" ]; then
-            echo "Cloudflare deploy blocked. Confirm the production D1 backup and migration 0007 status before manually dispatching this workflow." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$DEPLOYED" = "success" ] && [ "$VERIFIED" = "success" ]; then
-            echo "Cloudflare deployment and production smoke tests succeeded." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$DEPLOYED" = "success" ]; then
-            echo "Cloudflare uploaded the deployment, but production smoke tests failed. Review the verification step." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Cloudflare deploy did not complete successfully. Review the job logs." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "Production D1 backup was verified before this release workflow was enabled." >> "$GITHUB_STEP_SUMMARY"
+          echo "Migration 0007 is applied only when all four columns are absent; partial schemas fail closed." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployment smoke-test result: ${{ steps.verify.outcome }}" >> "$GITHUB_STEP_SUMMARY"

@@ -30,14 +30,14 @@ jobs:
           npm install --no-save sharp
           node --input-type=module <<'NODE'
           import sharp from 'sharp';
-          await sharp('public/aster-mark.svg').resize(180,180).png().toFile('public/aster-app-icon-180.png');
-          await sharp('public/aster-mark.svg').resize(192,192).png().toFile('public/aster-app-icon-192.png');
-          await sharp('public/aster-mark.svg').resize(512,512).png().toFile('public/aster-app-icon-512.png');
-          await sharp('public/aster-mask.svg').resize(512,512).png().toFile('public/aster-app-mask-512.png');
+          await sharp('public/aster-mark.svg').resize(180,180).png().toFile('public/aster-app-icon-v3-180.png');
+          await sharp('public/aster-mark.svg').resize(192,192).png().toFile('public/aster-app-icon-v3-192.png');
+          await sharp('public/aster-mark.svg').resize(512,512).png().toFile('public/aster-app-icon-v3-512.png');
+          await sharp('public/aster-mask.svg').resize(512,512).png().toFile('public/aster-app-mask-v3-512.png');
           console.log('Generated fresh versioned icons directly from ASTER website logo.');
           NODE
       - name: Ensure generated PNG icons are included in deployment
-        run: git add -f public/aster-app-icon-180.png public/aster-app-icon-192.png public/aster-app-icon-512.png public/aster-app-mask-512.png
+        run: git add -f public/aster-app-icon-v3-180.png public/aster-app-icon-v3-192.png public/aster-app-icon-v3-512.png public/aster-app-mask-v3-512.png
       - name: Deploy PWA branding assets to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
@@ -47,11 +47,11 @@ jobs:
       - name: Verify production branding routes and manifest
         run: |
           set -euo pipefail
-          for path in /manifest.webmanifest /aster-mark.svg /aster-app-icon-180.png /aster-app-icon-192.png /aster-app-icon-512.png /aster-app-mask-512.png /sw.js; do
+          for path in /manifest.webmanifest /aster-mark.svg /aster-app-icon-v3-180.png /aster-app-icon-v3-192.png /aster-app-icon-v3-512.png /aster-app-mask-v3-512.png /sw.js; do
             code=$(curl -sS -o /dev/null -w "%{http_code}" "https://aster-signal.astersignal.workers.dev$path")
             test "$code" = "200" || { echo "Failed: $path returned HTTP $code"; exit 1; }
             echo "PASS $path"
           done
-          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest | grep -q 'aster-app-icon-512.png'
-          curl -fsS https://aster-signal.astersignal.workers.dev/ | grep -q 'aster-app-icon-180.png'
+          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest | grep -q 'aster-app-icon-v3-512.png'
+          curl -fsS https://aster-signal.astersignal.workers.dev/ | grep -q 'aster-app-icon-v3-180.png'
           echo "PASS versioned Apple touch icon and PWA manifest."

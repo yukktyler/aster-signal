@@ -47,6 +47,8 @@ jobs:
             test "$code" = "200" || { echo "Failed: $path returned HTTP $code"; exit 1; }
             echo "PASS $path"
           done
-          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest | grep -q 'aster-icon-192.png'
-          curl -fsS https://aster-signal.astersignal.workers.dev/ | grep -q 'apple-touch-icon.png?v=4'
+          curl -fsS https://aster-signal.astersignal.workers.dev/manifest.webmanifest -o /tmp/aster-manifest.json
+          grep -Fq 'aster-icon-192.png' /tmp/aster-manifest.json
+          curl -fsS https://aster-signal.astersignal.workers.dev/ -o /tmp/aster-home.html
+          grep -Fq 'apple-touch-icon.png?v=4' /tmp/aster-home.html
           echo "PASS website logo is wired to Apple touch icon and PWA manifest."

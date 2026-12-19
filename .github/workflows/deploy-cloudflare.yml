@@ -53,6 +53,7 @@ jobs:
         run: npm install --no-save wrangler@4
 
       - name: Inspect and safely apply TP4/TP5 migration
+        if: steps.migration.outputs.confirmed == 'true'
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -108,6 +109,7 @@ jobs:
           NODE
 
       - name: Deploy Worker and static assets
+        if: steps.migration.outputs.confirmed == 'true'
         id: deploy
         uses: cloudflare/wrangler-action@v3
         with:

@@ -190,3 +190,27 @@ body.light select{color-scheme:light}
 .auth-route-links{display:flex;justify-content:center;margin:14px 0 0!important}
 .auth-route-links a{color:var(--green);font-size:12px;font-weight:700;text-decoration:none}
 .auth-route-links a:hover{text-decoration:underline}
+
+
+/* ASTER SIGNAL — true edge-to-edge responsive application */
+html,body{width:100%;min-width:320px;min-height:100%;margin:0}
+body{min-height:100vh;min-height:100dvh;overflow-x:hidden}
+#app,.app,.shell,.layout,.main-layout{width:100%;max-width:none;min-height:100vh;min-height:100dvh;margin:0}
+main,.main-content,.content,.page-content{max-width:none}
+.auth-screen,.auth,.auth-wrap,.login-screen{width:100%;max-width:none;min-height:100vh;min-height:100dvh;margin:0;padding:clamp(18px,4vw,56px);display:grid;place-items:center;box-sizing:border-box}
+.auth-card,.login-card,.auth-panel{width:min(100%,560px);max-width:560px;box-sizing:border-box}
+.recovery-wrap{width:100%;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:env(safe-area-inset-top) clamp(16px,4vw,64px) calc(20px + env(safe-area-inset-bottom))}
+.recovery-card{width:min(100%,760px);max-width:760px;box-sizing:border-box;padding:clamp(24px,5vw,56px)}
+#app:not(.hide),.app:not(.hide){min-height:100vh;min-height:100dvh}
+@supports(height:100dvh){body,#app,.app{min-height:100dvh}}
+@media(min-width:900px){
+ .recovery-card{width:min(100%,820px)}
+ .recovery-form{grid-template-columns:1fr 1fr;column-gap:18px}
+ .recovery-form label:first-child,.recovery-form .btn{grid-column:1/-1}
+}
+@media(max-width:600px){
+ .auth-screen,.auth,.auth-wrap,.login-screen{padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+ .auth-card,.login-card,.auth-panel{width:100%;max-width:none}
+ .recovery-wrap{padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+ .recovery-card{width:100%;max-width:none;min-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:24px;display:flex;flex-direction:column;justify-content:center}
+}

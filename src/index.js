@@ -409,9 +409,19 @@ if(path==="/api/account/username"&&method==="POST"){
   return json({runs:runs.results||[]});
  }
  if(path==="/api/performance"&&method==="GET"){
-  const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,last_price,status FROM aster_signals WHERE status IN ('TP3 HIT','STOP LOSS','EXPIRED')").all();const items=[];
-  for(const s of rows.results||[]){const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();const types=(ev.results||[]).map(x=>x.event_type);const hit1=types.includes("TP1_HIT"),hit2=types.includes("TP2_HIT"),hit3=types.includes("TP3_HIT");const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0;if(hit3)r=2.25;else if(types.includes("STOP_LOSS"))r=hit2?.25:hit1?-.5:-1;else if(types.includes("EXPIRED")&&risk>0){const locked=(hit1?.25:0)+(hit2?.5:0),remaining=1-(hit1?.25:0)-(hit2?.25:0),move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:hit1,tp2:hit2,tp3:hit3})}
-  const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);return json({total,wins,losses,win_rate:total?+(wins/total*100).toFixed(1):0,total_r:+totalR.toFixed(2),average_r:total?+(totalR/total).toFixed(3):0,tp1:items.filter(x=>x.tp1).length,tp2:items.filter(x=>x.tp2).length,tp3:items.filter(x=>x.tp3).length,stop_loss:items.filter(x=>x.status==="STOP LOSS").length,closed:items});
+  const rows=await env.DB.prepare("SELECT id,symbol,direction,entry,stop_loss,tp1,tp2,tp3,tp4,tp5,last_price,status FROM aster_signals WHERE status IN ('TP5 HIT','STOP LOSS','EXPIRED')").all();const items=[];
+  for(const s of rows.results||[]){
+   const ev=await env.DB.prepare("SELECT event_type FROM aster_signal_events WHERE signal_id=? ORDER BY created_at ASC").bind(s.id).all();
+   const types=(ev.results||[]).map(x=>x.event_type),hits=[1,2,3,4,5].map(n=>types.includes("TP"+n+"_HIT"));
+   const risk=Math.abs(s.entry-s.stop_loss)||0;let r=0,locked=0,remaining=1;
+   for(let n=0;n<5;n++)if(hits[n]){locked+=.2*(n+1);remaining-=.2}
+   if(types.includes("STOP_LOSS"))r=locked-remaining;
+   else if(types.includes("EXPIRED")&&risk>0){const move=s.direction==="BUY"?(s.last_price-s.entry)/risk:(s.entry-s.last_price)/risk;r=locked+remaining*move}
+   else if(s.status==="TP5 HIT")r=3;
+   items.push({id:s.id,symbol:s.symbol,status:s.status,r:+r.toFixed(3),tp1:hits[0],tp2:hits[1],tp3:hits[2],tp4:hits[3],tp5:hits[4]});
+  }
+  const total=items.length,wins=items.filter(x=>x.r>0).length,losses=items.filter(x=>x.r<0).length,totalR=items.reduce((n,x)=>n+x.r,0);
+  return json({total,wins,losses,win_rate:total?+(wins/total*100).toFixed(1):0,total_r:+totalR.toFixed(2),average_r:total?+(totalR/total).toFixed(3):0,tp1:items.filter(x=>x.tp1).length,tp2:items.filter(x=>x.tp2).length,tp3:items.filter(x=>x.tp3).length,tp4:items.filter(x=>x.tp4).length,tp5:items.filter(x=>x.tp5).length,stop_loss:items.filter(x=>x.status==="STOP LOSS").length,closed:items});
  }
  if(path==="/api/admin/delivery"&&method==="GET"){
   if(!isAdmin(me))return json({error:"Admin only."},403);

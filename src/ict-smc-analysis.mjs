@@ -113,8 +113,8 @@ export function analyzeIctSmcStructure(candles, { lookback = 60, pivotStrength =
 
   const bullishFvg = latestFvg(data, "BULLISH");
   const bearishFvg = latestFvg(data, "BEARISH");
-  const bullishOb = latestOrderBlock(data, "BULLISH", lastHigh.index, data.length - 1);
-  const bearishOb = latestOrderBlock(data, "BEARISH", lastLow.index, data.length - 1);
+  const bullishOb = bullishBos ? latestOrderBlock(data, "BULLISH", lastHigh.index, data.length - 1) : null;
+  const bearishOb = bearishBos ? latestOrderBlock(data, "BEARISH", lastLow.index, data.length - 1) : null;
 
   const rangeHigh = Math.max(lastHigh.price, lastLow.price);
   const rangeLow = Math.min(lastHigh.price, lastLow.price);
